@@ -1,6 +1,7 @@
 import { Pencil } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Input } from "@/components/ui/input";
 import { getTaskStatusLabel } from "@/lib/task-utils";
 import type { Task, TaskStatus } from "@/types/task";
@@ -13,6 +14,7 @@ interface TaskHeroProps {
   total: number;
   onTitleChange: (title: string) => void;
   onStatusChange: (status: TaskStatus) => void;
+  canEditTitle?: boolean;
   pending?: boolean;
 }
 
@@ -27,6 +29,7 @@ export function TaskHero({
   total,
   onTitleChange,
   onStatusChange,
+  canEditTitle = true,
   pending,
 }: TaskHeroProps) {
   const [editing, setEditing] = useState(false);
@@ -88,22 +91,43 @@ export function TaskHero({
           </form>
         ) : (
           <div className="flex items-start gap-1.5">
-            <h1
-              id="task-title"
-              className="min-w-0 break-words text-[20px] font-semibold leading-tight tracking-[-0.01em] md:text-[26px]"
-            >
-              {task.title}
-            </h1>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              onClick={startEditing}
-              aria-label="Edit task title"
-              className="mt-1 shrink-0 text-muted-foreground transition-opacity md:opacity-0 md:group-hover/title:opacity-100 md:focus-visible:opacity-100"
-            >
-              <Pencil className="size-3.5" aria-hidden="true" />
-            </Button>
+            {canEditTitle ? (
+              <>
+                <h1
+                  id="task-title"
+                  className="min-w-0 break-words text-[20px] font-semibold leading-tight tracking-[-0.01em] md:text-[26px]"
+                >
+                  {task.title}
+                </h1>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  onClick={startEditing}
+                  aria-label="Edit task title"
+                  className="mt-1 shrink-0 text-muted-foreground transition-opacity md:opacity-0 md:group-hover/title:opacity-100 md:focus-visible:opacity-100"
+                >
+                  <Pencil className="size-3.5" aria-hidden="true" />
+                </Button>
+              </>
+            ) : (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <h1
+                      id="task-title"
+                      tabIndex={0}
+                      className="min-w-0 rounded-sm break-words text-[20px] font-semibold leading-tight tracking-[-0.01em] outline-none focus-visible:ring-2 focus-visible:ring-ring/50 md:text-[26px]"
+                    />
+                  }
+                >
+                  {task.title}
+                </TooltipTrigger>
+                <TooltipContent>
+                  Only project managers and admins can edit the task title.
+                </TooltipContent>
+              </Tooltip>
+            )}
           </div>
         )}
         {task.subtitle ? (

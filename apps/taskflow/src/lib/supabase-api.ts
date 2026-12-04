@@ -109,7 +109,8 @@ export const supabaseApi = {
         id: user.id,
         email: user.email ?? "",
         name: user.user_metadata?.name ?? (user.email ?? "").split("@")[0] ?? "Member",
-        role: "member" as const,
+        role: "USER" as const,
+        isActive: true,
       },
       members: [],
     };

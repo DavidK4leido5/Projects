@@ -10,33 +10,19 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   useAddBoardMember,
   useBoardMembers,
   useRemoveBoardMember,
-  useUpdateBoardMember,
   useWorkspaceMembers,
 } from "@/hooks/use-collab";
+import { usePermissions } from "@/hooks/use-permissions";
 import { useWorkspace } from "@/hooks/use-workspace";
-import type { BoardMembership, BoardRole } from "@/types/collab";
+import { ACTIONS } from "@/permissions/policy";
+import type { BoardMembership } from "@/types/collab";
 import { MemberAvatar } from "./member-avatar";
 import { MemberRoleBadge } from "./member-role-badge";
-
-const BOARD_ROLES: BoardRole[] = ["admin", "member", "viewer"];
-
-const ROLE_LABEL: Record<BoardRole, string> = {
-  admin: "Admin",
-  member: "Member",
-  viewer: "Viewer",
-};
 
 interface BoardMembersDialogProps {
   boardId: string;
@@ -46,46 +32,30 @@ interface BoardMembersDialogProps {
   canManage?: boolean;
 }
 
-function roleOptions() {
-  return BOARD_ROLES.map((role) => (
-    <SelectItem key={role} value={role}>
-      {ROLE_LABEL[role]}
-    </SelectItem>
-  ));
-}
-
 function MemberRow({
   boardId,
   membership,
   canManage,
-  isLastAdmin,
   isCurrentUser,
 }: {
   boardId: string;
   membership: BoardMembership;
   canManage: boolean;
-  isLastAdmin: boolean;
   isCurrentUser: boolean;
 }) {
-  const updateMember = useUpdateBoardMember();
+  const { can } = usePermissions();
   const removeMember = useRemoveBoardMember();
-  const pending = updateMember.isPending || removeMember.isPending;
-  const locked = isLastAdmin && canManage;
-  const lockReason = isLastAdmin ? "A board must have at least one admin." : undefined;
-
-  function handleRoleChange(role: BoardRole) {
-    if (role === membership.role) return;
-    updateMember.mutate(
-      { boardId, userId: membership.userId, role },
-      {
-        onSuccess: () => toast.success("Member role updated"),
-        onError: (error) =>
-          toast.error(error instanceof Error ? error.message : "Could not update the member"),
-      },
-    );
-  }
+  const canRemove =
+    canManage &&
+    can(ACTIONS.boardMembersManage, {
+      boardId,
+      isMember: true,
+      targetRole: membership.role,
+    });
+  const pending = removeMember.isPending;
 
   function handleRemove() {
+    if (!window.confirm("Remove " + membership.name + " from this board?")) return;
     removeMember.mutate(
       { boardId, userId: membership.userId },
       {
@@ -111,39 +81,24 @@ function MemberRow({
           {isCurrentUser ? (
             <span className="shrink-0 text-[10px] text-muted-foreground">You</span>
           ) : null}
+          {!membership.isActive ? (
+            <span className="shrink-0 text-[10px] text-muted-foreground">Inactive</span>
+          ) : null}
         </div>
         <p className="truncate text-[11px] text-muted-foreground">{membership.email}</p>
       </div>
 
-      {canManage ? (
-        <Select
-          value={membership.role}
-          onValueChange={(value) => handleRoleChange(value as BoardRole)}
-          disabled={pending || locked}
-        >
-          <SelectTrigger
-            size="sm"
-            className="h-7 w-[96px] shrink-0 bg-background"
-            aria-label={"Role for " + membership.name}
-            title={lockReason}
-          >
-            <SelectValue>{(value) => ROLE_LABEL[value as BoardRole]}</SelectValue>
-          </SelectTrigger>
-          <SelectContent>{roleOptions()}</SelectContent>
-        </Select>
-      ) : (
-        <MemberRoleBadge role={membership.role} />
-      )}
+      <MemberRoleBadge role={membership.role} />
 
-      {canManage ? (
+      {canRemove ? (
         <Button
           type="button"
           variant="ghost"
           size="icon-xs"
           className="shrink-0 text-muted-foreground hover:text-destructive"
           aria-label={"Remove " + membership.name + " from board"}
-          title={locked ? lockReason : "Remove " + membership.name}
-          disabled={pending || locked}
+          title={"Remove " + membership.name}
+          disabled={pending}
           onClick={handleRemove}
         >
           {pending ? <Loader2 className="animate-spin" /> : <Trash2 />}
@@ -156,13 +111,17 @@ function MemberRow({
 function AddMemberSection({ boardId, members }: { boardId: string; members: BoardMembership[] }) {
   const workspaceMembers = useWorkspaceMembers();
   const addMember = useAddBoardMember();
+  const { isAdmin } = usePermissions();
   const [search, setSearch] = useState("");
-  const [role, setRole] = useState<BoardRole>("member");
 
   const memberIds = useMemo(() => new Set(members.map((member) => member.userId)), [members]);
   const candidates = useMemo(
-    () => workspaceMembers.filter((member) => !memberIds.has(member.id)),
-    [memberIds, workspaceMembers],
+    () =>
+      workspaceMembers.filter(
+        (member) =>
+          !memberIds.has(member.id) && member.isActive && (isAdmin || member.role !== "ADMIN"),
+      ),
+    [isAdmin, memberIds, workspaceMembers],
   );
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -175,7 +134,7 @@ function AddMemberSection({ boardId, members }: { boardId: string; members: Boar
 
   function handleAdd(userId: string) {
     addMember.mutate(
-      { boardId, input: { userId, role } },
+      { boardId, input: { userId } },
       {
         onSuccess: () => toast.success("Member added to the board"),
         onError: (error) =>
@@ -193,16 +152,7 @@ function AddMemberSection({ boardId, members }: { boardId: string; members: Boar
         >
           Add member
         </h3>
-        <Select value={role} onValueChange={(value) => setRole(value as BoardRole)}>
-          <SelectTrigger
-            size="sm"
-            className="h-7 w-[96px] bg-background"
-            aria-label="Role for new member"
-          >
-            <SelectValue>{(value) => ROLE_LABEL[value as BoardRole]}</SelectValue>
-          </SelectTrigger>
-          <SelectContent>{roleOptions()}</SelectContent>
-        </Select>
+        <span className="text-[10px] text-muted-foreground">Active workspace users only</span>
       </div>
 
       <div className="relative">
@@ -221,7 +171,7 @@ function AddMemberSection({ boardId, members }: { boardId: string; members: Boar
 
       {candidates.length === 0 ? (
         <p className="mt-2 px-2 py-3 text-[12px] text-muted-foreground">
-          Everyone in the workspace is already on this board.
+          Everyone eligible is already on this board.
         </p>
       ) : filtered.length === 0 ? (
         <p className="mt-2 px-2 py-3 text-[12px] text-muted-foreground">
@@ -249,9 +199,7 @@ function AddMemberSection({ boardId, members }: { boardId: string; members: Boar
                   <p className="truncate text-[12px] font-medium text-foreground">{member.name}</p>
                   <p className="truncate text-[10px] text-muted-foreground">{member.email}</p>
                 </div>
-                {member.role === "admin" ? (
-                  <MemberRoleBadge role="admin" global className="hidden sm:inline-flex" />
-                ) : null}
+                <MemberRoleBadge role={member.role} className="hidden sm:inline-flex" />
                 <Button
                   type="button"
                   variant="outline"
@@ -283,10 +231,9 @@ function BoardMembersBody({
   canManageProp?: boolean;
 }) {
   const members = useBoardMembers(boardId);
-  const { boards, currentUser } = useWorkspace();
-  const board = boards.find((item) => item.id === boardId);
-  const canManage = canManageProp ?? board?.role === "admin";
-  const adminCount = members.filter((member) => member.role === "admin").length;
+  const { currentUser } = useWorkspace();
+  const { can } = usePermissions();
+  const canManage = canManageProp ?? can(ACTIONS.boardMembersManage, { boardId, isMember: true });
 
   return (
     <div className="space-y-4 p-5">
@@ -314,7 +261,6 @@ function BoardMembersBody({
                 boardId={boardId}
                 membership={membership}
                 canManage={canManage}
-                isLastAdmin={membership.role === "admin" && adminCount === 1}
                 isCurrentUser={membership.userId === currentUser.id}
               />
             ))}
@@ -355,7 +301,7 @@ function MembersDialogSkeleton() {
             <Skeleton className="h-3 w-32" />
             <Skeleton className="h-2.5 w-44" />
           </div>
-          <Skeleton className="h-7 w-[96px]" />
+          <Skeleton className="h-5 w-16" />
         </div>
       ))}
     </div>

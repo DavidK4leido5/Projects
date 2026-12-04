@@ -3,12 +3,14 @@ import { toast } from "sonner";
 import {
   useCreateComment,
   useDeleteComment,
+  useBoardMembers,
   useMarkTaskRead,
   useTaskThread,
   useUpdateComment,
 } from "@/hooks/use-collab";
 import { useWorkspace } from "@/hooks/use-workspace";
-import { useBoardAccess } from "@/hooks/use-board-access";
+import { usePermissions } from "@/hooks/use-permissions";
+import { ACTIONS } from "@/permissions/policy";
 import { useCommentsUiStore } from "@/stores/comments-ui-store";
 import type { CreateCommentInput, TaskComment, UpdateCommentInput } from "@/types/collab";
 import type { Task } from "@/types/task";
@@ -20,8 +22,10 @@ import { TypingIndicator, useTypingPresence } from "./typing-indicator";
 
 export function CommentsPanel({ task }: { task: Task }) {
   const thread = useTaskThread(task.id);
+  const boardMembers = useBoardMembers(task.boardId);
   const { currentUser, members } = useWorkspace();
-  const { canEdit } = useBoardAccess(task.boardId);
+  const { can } = usePermissions();
+  const canComment = can(ACTIONS.commentCreate, { boardId: task.boardId, isMember: true });
   const { typers, notifyTyping } = useTypingPresence(task.id, currentUser);
   const createComment = useCreateComment();
   const updateComment = useUpdateComment();
@@ -35,7 +39,6 @@ export function CommentsPanel({ task }: { task: Task }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [editing, setEditing] = useState<TaskComment | null>(null);
   const [pending, setPending] = useState<PendingCommentState[]>([]);
-  const isAdmin = currentUser.role === "admin";
 
   const handleMarkRead = useCallback(() => {
     markTaskRead.mutate(task.id);
@@ -160,6 +163,21 @@ export function CommentsPanel({ task }: { task: Task }) {
     );
   }
 
+  function handleAssign(comment: TaskComment, assigneeId: string | null) {
+    updateComment.mutate(
+      {
+        taskId: task.id,
+        commentId: comment.id,
+        input: { assigneeId },
+      },
+      {
+        onSuccess: () => toast.success(assigneeId ? "Comment assigned" : "Comment unassigned"),
+        onError: (error) =>
+          toast.error(error instanceof Error ? error.message : "Could not assign the comment"),
+      },
+    );
+  }
+
   function handlePin(comment: TaskComment) {
     updateComment.mutate(
       {
@@ -190,8 +208,15 @@ export function CommentsPanel({ task }: { task: Task }) {
       <CommentFeed
         taskId={task.id}
         thread={thread}
+        boardId={task.boardId}
+        assignableMembers={boardMembers
+          .filter((member) => member.isActive)
+          .map((member) => ({
+            id: member.userId,
+            name: member.name,
+            avatarUrl: member.avatarUrl,
+          }))}
         currentUser={currentUser}
-        isAdmin={isAdmin}
         search={search}
         actions={{
           onReply: handleReply,
@@ -199,6 +224,7 @@ export function CommentsPanel({ task }: { task: Task }) {
           onDelete: handleDelete,
           onResolve: handleResolve,
           onPin: handlePin,
+          onAssign: handleAssign,
           onMarkUnread: () => undefined,
         }}
         pending={pending}
@@ -208,7 +234,7 @@ export function CommentsPanel({ task }: { task: Task }) {
       />
 
       {typers.length > 0 ? <TypingIndicator names={typers.map((item) => item.name)} /> : null}
-      {canEdit ? (
+      {canComment ? (
         <CommentComposer
           key={task.id}
           taskId={task.id}

@@ -22,7 +22,9 @@ import {
 } from "@/components/kanban/types";
 import { EmptyState } from "@/components/shared/empty-state";
 import { useMediaQuery } from "@/hooks/use-media-query";
-import { useBoardAccess } from "@/hooks/use-board-access";
+import { usePermissions } from "@/hooks/use-permissions";
+import { ACTIONS } from "@/permissions/policy";
+import { useBoardMembers } from "@/hooks/use-collab";
 import {
   useAddChecklistItem,
   useCreateTask,
@@ -68,6 +70,49 @@ function applyPendingMove(tasks: Task[], move: PendingMove | null): Task[] {
   return [...rest.slice(0, anchorIndex), moved, ...rest.slice(anchorIndex)];
 }
 
+function BoardTaskActionsDrawer({
+  task,
+  boardId,
+  currentUserId,
+  canDeleteTask,
+  canAssignOthers,
+  onOpenChange,
+  onUpdateTask,
+  onDeleteTask,
+}: {
+  task: Task;
+  boardId: string;
+  currentUserId: string;
+  canDeleteTask: boolean;
+  canAssignOthers: boolean;
+  onOpenChange: (open: boolean) => void;
+  onUpdateTask: (taskId: string, changes: TaskChanges) => void;
+  onDeleteTask: (taskId: string) => void;
+}) {
+  const memberships = useBoardMembers(boardId);
+  const members = memberships
+    .filter((member) => member.isActive)
+    .map((member) => ({
+      id: member.userId,
+      name: member.name,
+      email: member.email,
+      avatarUrl: member.avatarUrl,
+    }));
+  return (
+    <TaskActionsDrawer
+      task={task}
+      members={members}
+      open
+      onOpenChange={onOpenChange}
+      onUpdateTask={onUpdateTask}
+      onDeleteTask={onDeleteTask}
+      canDeleteTask={canDeleteTask}
+      canAssignOthers={canAssignOthers}
+      currentUserId={currentUserId}
+    />
+  );
+}
+
 export default function BoardPage() {
   const params = useParams<{ boardId: string }>();
   const router = useRouter();
@@ -90,7 +135,13 @@ export default function BoardPage() {
   const [actionsTaskId, setActionsTaskId] = useState<string | null>(null);
   const [pendingMove, setPendingMove] = useState<PendingMove | null>(null);
   const isDesktop = useMediaQuery("(min-width: 1024px)");
-  const access = useBoardAccess(boardId);
+  const { can } = usePermissions();
+  const canCreateTask = can(ACTIONS.taskCreate, { boardId });
+  const canDeleteTask = can(ACTIONS.taskDelete, { boardId });
+  const canMoveTask = can(ACTIONS.taskMove, { boardId });
+  const canManageBoard = can(ACTIONS.boardUpdate, { boardId });
+  const canManageMembers = can(ACTIONS.boardMembersManage, { boardId });
+  const canAssignOthers = can(ACTIONS.taskAssignOthers, { boardId });
 
   const createTask = useCreateTask();
   const updateTask = useUpdateTask();
@@ -121,11 +172,13 @@ export default function BoardPage() {
   }
 
   function openNewTask(status?: TaskStatus) {
+    if (!canCreateTask) return;
     setNewTaskStatus(status ?? "todo");
     setNewTaskOpen(true);
   }
 
   async function handleCreateTask(values: NewTaskValues) {
+    if (!canCreateTask) return;
     try {
       const { task: created } = await createTask.mutateAsync({
         boardId,
@@ -154,6 +207,7 @@ export default function BoardPage() {
   }
 
   async function handleQuickAdd(status: TaskStatus, title: string) {
+    if (!canCreateTask) return;
     try {
       await createTask.mutateAsync({
         boardId,
@@ -167,6 +221,7 @@ export default function BoardPage() {
   }
 
   function handleMoveTask(taskId: string, status: TaskStatus, index: number) {
+    if (!canMoveTask) return;
     setPendingMove({ taskId, status, index });
     updateTask.mutate(
       { id: taskId, input: { status } },
@@ -202,6 +257,7 @@ export default function BoardPage() {
   }
 
   function handleDeleteTask(taskId: string) {
+    if (!canDeleteTask) return;
     deleteTask.mutate(taskId, {
       onSuccess: () => toast.success("Task deleted"),
       onError: () => toast.error("Could not delete the task"),
@@ -209,6 +265,7 @@ export default function BoardPage() {
   }
 
   function handleBoardAction(action: BoardMenuAction) {
+    if (!canManageBoard) return;
     if (action === "archive") {
       updateBoard.mutate(
         { id: boardId, input: { archived: true } },
@@ -311,6 +368,8 @@ export default function BoardPage() {
           onBoardAction={handleBoardAction}
           onShare={handleShare}
           onViewPreset={handleViewPreset}
+          canManageBoard={canManageBoard}
+          canManageMembers={canManageMembers}
           actions={
             <BoardToolbar
               search={search}
@@ -323,8 +382,8 @@ export default function BoardPage() {
               onGroupChange={setGroup}
               members={members}
               labels={labels}
-              onNewTask={access.canEdit ? () => openNewTask() : undefined}
-              canCreate={access.canEdit}
+              onNewTask={canCreateTask ? () => openNewTask() : undefined}
+              canCreate={canCreateTask}
             />
           }
         />
@@ -342,7 +401,7 @@ export default function BoardPage() {
                   onQuickAdd={handleQuickAdd}
                   onActions={(task) => setActionsTaskId(task.id)}
                   onSort={handleColumnSort}
-                  readOnly={!access.canEdit}
+                  canQuickAdd={canCreateTask}
                 />
               </Suspense>
             )
@@ -372,7 +431,7 @@ export default function BoardPage() {
               activeStatus={mobileStatus}
               onActiveStatusChange={setMobileStatus}
               onActions={(task) => setActionsTaskId(task.id)}
-              onNewTask={openNewTask}
+              onNewTask={canCreateTask ? openNewTask : undefined}
             />
           ) : (
             <ListView
@@ -385,27 +444,33 @@ export default function BoardPage() {
         ) : null}
       </div>
 
-      {access.canEdit ? <MobileFab onClick={() => openNewTask(mobileStatus)} /> : null}
+      {canCreateTask ? <MobileFab onClick={() => openNewTask(mobileStatus)} /> : null}
 
-      <NewTaskForm
-        open={newTaskOpen}
-        onOpenChange={setNewTaskOpen}
-        defaultStatus={newTaskStatus}
-        members={members}
-        labels={labels}
-        onCreateTask={handleCreateTask}
-      />
+      {canCreateTask ? (
+        <NewTaskForm
+          open={newTaskOpen}
+          onOpenChange={setNewTaskOpen}
+          defaultStatus={newTaskStatus}
+          members={members}
+          labels={labels}
+          onCreateTask={handleCreateTask}
+        />
+      ) : null}
 
-      <TaskActionsDrawer
-        task={actionsTask}
-        members={members}
-        open={Boolean(actionsTask)}
-        onOpenChange={(open) => {
-          if (!open) setActionsTaskId(null);
-        }}
-        onUpdateTask={handleUpdateTask}
-        onDeleteTask={handleDeleteTask}
-      />
+      {actionsTask ? (
+        <BoardTaskActionsDrawer
+          task={actionsTask}
+          boardId={boardId}
+          currentUserId={currentUser.id}
+          canDeleteTask={canDeleteTask}
+          canAssignOthers={canAssignOthers}
+          onOpenChange={(open) => {
+            if (!open) setActionsTaskId(null);
+          }}
+          onUpdateTask={handleUpdateTask}
+          onDeleteTask={handleDeleteTask}
+        />
+      ) : null}
     </div>
   );
 }

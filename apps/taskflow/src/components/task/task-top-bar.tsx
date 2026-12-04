@@ -51,7 +51,9 @@ interface TaskTopBarProps {
   onOpenComments: () => void;
   commentCount: number;
   pending?: boolean;
-  readOnly?: boolean;
+  canDuplicate?: boolean;
+  canDelete?: boolean;
+  canUpdateStatus?: boolean;
 }
 
 function TaskActionsMenu({
@@ -61,7 +63,8 @@ function TaskActionsMenu({
   onCopyLink,
   onDelete,
   pending,
-  readOnly = false,
+  canDuplicate = true,
+  canDelete = true,
 }: {
   align?: "start" | "end";
   triggerClassName?: string;
@@ -69,7 +72,8 @@ function TaskActionsMenu({
   onCopyLink: () => void;
   onDelete: () => void;
   pending?: boolean;
-  readOnly?: boolean;
+  canDuplicate?: boolean;
+  canDelete?: boolean;
 }) {
   return (
     <DropdownMenu>
@@ -84,19 +88,25 @@ function TaskActionsMenu({
         <Ellipsis className="size-4" aria-hidden="true" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align={align} className="min-w-40">
-        <DropdownMenuItem onClick={onDuplicate} disabled={pending || readOnly}>
-          <Copy aria-hidden="true" />
-          Duplicate
-        </DropdownMenuItem>
+        {canDuplicate ? (
+          <DropdownMenuItem onClick={onDuplicate} disabled={pending}>
+            <Copy aria-hidden="true" />
+            Duplicate
+          </DropdownMenuItem>
+        ) : null}
         <DropdownMenuItem onClick={onCopyLink}>
           <Link2 aria-hidden="true" />
           Copy link
         </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem variant="destructive" onClick={onDelete} disabled={pending || readOnly}>
-          <Trash2 aria-hidden="true" />
-          Delete
-        </DropdownMenuItem>
+        {canDelete ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" onClick={onDelete} disabled={pending}>
+              <Trash2 aria-hidden="true" />
+              Delete
+            </DropdownMenuItem>
+          </>
+        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -195,7 +205,9 @@ export function TaskTopBar({
   onOpenComments,
   commentCount,
   pending,
-  readOnly = false,
+  canDuplicate = true,
+  canDelete = true,
+  canUpdateStatus = true,
 }: TaskTopBarProps) {
   return (
     <>
@@ -228,7 +240,8 @@ export function TaskTopBar({
             onCopyLink={onCopyLink}
             onDelete={onDelete}
             pending={pending}
-            readOnly={readOnly}
+            canDuplicate={canDuplicate}
+            canDelete={canDelete}
           />
         </div>
       </header>
@@ -249,7 +262,7 @@ export function TaskTopBar({
           <TaskStatusSelect
             status={task.status}
             onStatusChange={onStatusChange}
-            disabled={pending || readOnly}
+            disabled={pending || !canUpdateStatus}
           />
           <Separator orientation="vertical" className="mx-1 h-4" />
           <div className="flex items-center gap-0.5">
@@ -274,7 +287,8 @@ export function TaskTopBar({
             onCopyLink={onCopyLink}
             onDelete={onDelete}
             pending={pending}
-            readOnly={readOnly}
+            canDuplicate={canDuplicate}
+            canDelete={canDelete}
           />
         </div>
       </div>

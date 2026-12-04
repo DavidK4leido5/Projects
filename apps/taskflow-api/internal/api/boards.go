@@ -8,6 +8,7 @@ import (
 
 	"github.com/davidk4leido5/taskflow-api/internal/auth"
 	"github.com/davidk4leido5/taskflow-api/internal/model"
+	"github.com/davidk4leido5/taskflow-api/internal/permissions"
 	"github.com/davidk4leido5/taskflow-api/internal/store"
 )
 
@@ -37,7 +38,7 @@ func (a *API) bootstrap(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not load labels")
 		return
 	}
-	members, err := a.store.WorkspaceMembers(r.Context())
+	members, err := a.store.ActiveWorkspaceMembers(r.Context())
 	if err != nil {
 		a.logger.Error("list workspace members", "error", err)
 		writeError(w, http.StatusInternalServerError, "could not load members")
@@ -50,7 +51,7 @@ func (a *API) bootstrap(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) listWorkspaceMembers(w http.ResponseWriter, r *http.Request) {
-	members, err := a.store.WorkspaceMembers(r.Context())
+	members, err := a.store.ActiveWorkspaceMembers(r.Context())
 	if err != nil {
 		a.logger.Error("list workspace members", "error", err)
 		writeError(w, http.StatusInternalServerError, "could not load members")
@@ -60,15 +61,8 @@ func (a *API) listWorkspaceMembers(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) patchWorkspaceMemberRole(w http.ResponseWriter, r *http.Request) {
-	user, _ := r.Context().Value(userKey).(auth.User)
-	role, err := a.store.WorkspaceRole(r.Context(), user.ID)
-	if err != nil {
-		a.logger.Error("load workspace role", "error", err)
-		writeError(w, http.StatusInternalServerError, "could not check workspace role")
-		return
-	}
-	if role != "admin" {
-		writeError(w, http.StatusForbidden, "workspace admin is required")
+	user := currentUser(r)
+	if !a.authorizeGlobal(w, user, permissions.ActionUserManage, permissions.Resource{}) {
 		return
 	}
 	var request struct {
@@ -78,9 +72,15 @@ func (a *API) patchWorkspaceMemberRole(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	profile, err := a.store.UpdateWorkspaceMemberRole(r.Context(), r.PathValue("userId"), request.Role)
-	if errors.Is(err, store.ErrInvalidWorkspaceRole) {
-		writeError(w, http.StatusBadRequest, "role must be admin or member")
+	role := strings.ToUpper(strings.TrimSpace(request.Role))
+	targetID := r.PathValue("userId")
+	if targetID == user.ID {
+		writeError(w, http.StatusForbidden, "you cannot change your own role")
+		return
+	}
+	profile, err := a.store.UpdateUser(r.Context(), user.ID, targetID, store.UserPatch{Role: &role})
+	if errors.Is(err, store.ErrInvalidRole) {
+		writeError(w, http.StatusBadRequest, "role must be ADMIN, PROJECT_MANAGER, or USER")
 		return
 	}
 	if errors.Is(err, store.ErrNotFound) {
@@ -88,7 +88,7 @@ func (a *API) patchWorkspaceMemberRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if errors.Is(err, store.ErrLastAdmin) {
-		writeError(w, http.StatusConflict, "at least one workspace admin is required")
+		writeError(w, http.StatusConflict, "at least one active admin is required")
 		return
 	}
 	if err != nil {
@@ -96,6 +96,7 @@ func (a *API) patchWorkspaceMemberRole(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not update member")
 		return
 	}
+	_ = a.store.AddAudit(r.Context(), user.ID, "user.role_changed", "user", profile.ID, nil, map[string]any{"role": profile.Role})
 	writeJSON(w, http.StatusOK, map[string]any{"member": profile})
 }
 
@@ -107,7 +108,7 @@ func (a *API) listBoards(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not load boards")
 		return
 	}
-	members, err := a.store.WorkspaceMembers(r.Context())
+	members, err := a.store.ActiveWorkspaceMembers(r.Context())
 	if err != nil {
 		a.logger.Error("list members", "error", err)
 		writeError(w, http.StatusInternalServerError, "could not load members")
@@ -133,7 +134,10 @@ type boardRequest struct {
 }
 
 func (a *API) createBoard(w http.ResponseWriter, r *http.Request) {
-	user, _ := r.Context().Value(userKey).(auth.User)
+	user := currentUser(r)
+	if !a.authorizeGlobal(w, user, permissions.ActionBoardCreate, permissions.Resource{}) {
+		return
+	}
 	var request boardRequest
 	if err := decodeJSON(r, &request); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -157,6 +161,9 @@ func (a *API) createBoard(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not create board")
 		return
 	}
+	board.Role = user.Role
+	board.MemberCount = 1
+	_ = a.store.AddAudit(r.Context(), user.ID, "board.create", "board", board.ID, nil, map[string]any{"name": board.Name})
 	writeJSON(w, http.StatusCreated, map[string]any{"board": board})
 }
 
@@ -170,6 +177,27 @@ type boardPatchRequest struct {
 	Archived    *bool   `json:"archived"`
 }
 
+func (a *API) getBoard(w http.ResponseWriter, r *http.Request) {
+	user := currentUser(r)
+	id := r.PathValue("id")
+	if !a.authorizeBoardAction(r.Context(), w, user, id, permissions.ActionBoardView, permissions.Resource{}) {
+		return
+	}
+	boards, err := a.store.ListBoardsForUser(r.Context(), user.ID)
+	if err != nil {
+		a.logger.Error("load board", "error", err)
+		writeError(w, http.StatusInternalServerError, "could not load board")
+		return
+	}
+	for _, board := range boards {
+		if board.ID == id {
+			writeJSON(w, http.StatusOK, map[string]any{"board": board})
+			return
+		}
+	}
+	writeError(w, http.StatusNotFound, "board not found")
+}
+
 func (a *API) patchBoard(w http.ResponseWriter, r *http.Request) {
 	user, _ := r.Context().Value(userKey).(auth.User)
 	id := r.PathValue("id")
@@ -177,8 +205,7 @@ func (a *API) patchBoard(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "missing board id")
 		return
 	}
-	role, ok := a.authorizeBoard(r.Context(), w, user.ID, id, "admin")
-	if !ok {
+	if !a.authorizeBoardAction(r.Context(), w, user, id, permissions.ActionBoardUpdate, permissions.Resource{}) {
 		return
 	}
 	var request boardPatchRequest
@@ -211,10 +238,11 @@ func (a *API) patchBoard(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not update board")
 		return
 	}
-	board.Role = role
+	board.Role = user.Role
 	if count, countErr := a.store.BoardMemberCount(r.Context(), id); countErr == nil {
 		board.MemberCount = count
 	}
+	_ = a.store.AddAudit(r.Context(), user.ID, "board.update", "board", id, nil, map[string]any{"board": board})
 	writeJSON(w, http.StatusOK, map[string]any{"board": board})
 }
 
@@ -225,7 +253,7 @@ func (a *API) deleteBoard(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "missing board id")
 		return
 	}
-	if _, ok := a.authorizeBoard(r.Context(), w, user.ID, id, "admin"); !ok {
+	if !a.authorizeBoardAction(r.Context(), w, user, id, permissions.ActionBoardDelete, permissions.Resource{}) {
 		return
 	}
 	err := a.store.DeleteBoard(r.Context(), id)
@@ -238,13 +266,14 @@ func (a *API) deleteBoard(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not delete board")
 		return
 	}
+	_ = a.store.AddAudit(r.Context(), user.ID, "board.delete", "board", id, nil, nil)
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (a *API) listBoardMembers(w http.ResponseWriter, r *http.Request) {
 	user, _ := r.Context().Value(userKey).(auth.User)
 	id := r.PathValue("id")
-	if _, ok := a.authorizeBoard(r.Context(), w, user.ID, id, "viewer"); !ok {
+	if !a.authorizeBoardAction(r.Context(), w, user, id, permissions.ActionBoardView, permissions.Resource{}) {
 		return
 	}
 	members, err := a.store.BoardMembers(r.Context(), id)
@@ -257,14 +286,10 @@ func (a *API) listBoardMembers(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) addBoardMember(w http.ResponseWriter, r *http.Request) {
-	user, _ := r.Context().Value(userKey).(auth.User)
+	user := currentUser(r)
 	boardID := r.PathValue("id")
-	if _, ok := a.authorizeBoard(r.Context(), w, user.ID, boardID, "admin"); !ok {
-		return
-	}
 	var request struct {
 		UserID string `json:"userId"`
-		Role   string `json:"role"`
 	}
 	if err := decodeJSON(r, &request); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -275,6 +300,24 @@ func (a *API) addBoardMember(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "userId is required")
 		return
 	}
+	target, err := a.store.ProfileForUser(r.Context(), request.UserID, "")
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "user not found")
+		return
+	}
+	if err != nil {
+		a.logger.Error("load target user", "error", err)
+		writeError(w, http.StatusInternalServerError, "could not load user")
+		return
+	}
+	if !target.IsActive {
+		writeError(w, http.StatusBadRequest, "user is deactivated")
+		return
+	}
+	resource := permissions.Resource{TargetUserID: target.ID, TargetRole: target.Role}
+	if !a.authorizeBoardAction(r.Context(), w, user, boardID, permissions.ActionBoardMembersManage, resource) {
+		return
+	}
 	exists, err := a.store.WorkspaceUserExists(r.Context(), request.UserID)
 	if err != nil {
 		a.logger.Error("check workspace user", "error", err)
@@ -282,79 +325,47 @@ func (a *API) addBoardMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !exists {
-		writeError(w, http.StatusBadRequest, "user is not a workspace member")
+		writeError(w, http.StatusBadRequest, "user is not an active workspace member")
 		return
 	}
-	if request.Role == "" {
-		request.Role = "member"
-	}
-	member, err := a.store.UpsertBoardMember(r.Context(), boardID, request.UserID, request.Role)
-	if errors.Is(err, store.ErrInvalidBoardRole) {
-		writeError(w, http.StatusBadRequest, "role must be admin, member, or viewer")
-		return
-	}
-	if errors.Is(err, store.ErrLastAdmin) {
-		writeError(w, http.StatusConflict, "at least one board admin is required")
-		return
-	}
+	member, err := a.store.UpsertBoardMember(r.Context(), boardID, request.UserID, user.ID)
 	if err != nil {
 		a.logger.Error("add board member", "error", err)
 		writeError(w, http.StatusInternalServerError, "could not add board member")
 		return
 	}
+	_ = a.store.AddAudit(r.Context(), user.ID, "board.member_added", "board", boardID, nil, map[string]any{"userId": member.UserID})
 	writeJSON(w, http.StatusCreated, map[string]any{"member": member})
 }
 
-func (a *API) patchBoardMember(w http.ResponseWriter, r *http.Request) {
-	user, _ := r.Context().Value(userKey).(auth.User)
-	boardID := r.PathValue("id")
-	if _, ok := a.authorizeBoard(r.Context(), w, user.ID, boardID, "admin"); !ok {
-		return
-	}
-	var request struct {
-		Role string `json:"role"`
-	}
-	if err := decodeJSON(r, &request); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
-		return
-	}
-	member, err := a.store.UpsertBoardMember(r.Context(), boardID, r.PathValue("userId"), request.Role)
-	if errors.Is(err, store.ErrInvalidBoardRole) {
-		writeError(w, http.StatusBadRequest, "role must be admin, member, or viewer")
-		return
-	}
-	if errors.Is(err, store.ErrLastAdmin) {
-		writeError(w, http.StatusConflict, "at least one board admin is required")
-		return
-	}
-	if err != nil {
-		a.logger.Error("update board member", "error", err)
-		writeError(w, http.StatusInternalServerError, "could not update board member")
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"member": member})
-}
-
 func (a *API) removeBoardMember(w http.ResponseWriter, r *http.Request) {
-	user, _ := r.Context().Value(userKey).(auth.User)
+	user := currentUser(r)
 	boardID := r.PathValue("id")
-	if _, ok := a.authorizeBoard(r.Context(), w, user.ID, boardID, "admin"); !ok {
-		return
-	}
-	err := a.store.RemoveBoardMember(r.Context(), boardID, r.PathValue("userId"))
+	targetID := r.PathValue("userId")
+	target, err := a.store.ProfileForUser(r.Context(), targetID, "")
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "board member not found")
 		return
 	}
-	if errors.Is(err, store.ErrLastAdmin) {
-		writeError(w, http.StatusConflict, "at least one board admin is required")
+	if err != nil {
+		a.logger.Error("load target user", "error", err)
+		writeError(w, http.StatusInternalServerError, "could not load user")
 		return
 	}
-	if err != nil {
+	resource := permissions.Resource{TargetUserID: targetID, TargetRole: target.Role}
+	if !a.authorizeBoardAction(r.Context(), w, user, boardID, permissions.ActionBoardMembersManage, resource) {
+		return
+	}
+	if err := a.store.RemoveBoardMember(r.Context(), boardID, targetID); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "board member not found")
+			return
+		}
 		a.logger.Error("remove board member", "error", err)
 		writeError(w, http.StatusInternalServerError, "could not remove board member")
 		return
 	}
+	_ = a.store.AddAudit(r.Context(), user.ID, "board.member_removed", "board", boardID, map[string]any{"userId": targetID}, nil)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -369,9 +380,9 @@ func (a *API) listLabels(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) getTask(w http.ResponseWriter, r *http.Request) {
-	user, _ := r.Context().Value(userKey).(auth.User)
+	user := currentUser(r)
 	taskID := r.PathValue("id")
-	if _, _, ok := a.authorizeTask(r.Context(), w, user.ID, taskID, "viewer"); !ok {
+	if _, ok := a.authorizeTaskAction(r.Context(), w, user, taskID, permissions.ActionTaskView, permissions.Resource{}); !ok {
 		return
 	}
 	task, err := a.store.TaskByID(r.Context(), taskID)
@@ -390,7 +401,7 @@ func (a *API) getTask(w http.ResponseWriter, r *http.Request) {
 func (a *API) setTaskLabels(w http.ResponseWriter, r *http.Request) {
 	user, _ := r.Context().Value(userKey).(auth.User)
 	taskID := r.PathValue("id")
-	if _, _, ok := a.authorizeTask(r.Context(), w, user.ID, taskID, "member"); !ok {
+	if _, ok := a.authorizeTaskAction(r.Context(), w, user, taskID, permissions.ActionTaskUpdate, permissions.Resource{ChangedFields: []string{"labels"}}); !ok {
 		return
 	}
 	var request struct {
@@ -409,10 +420,16 @@ func (a *API) setTaskLabels(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) setTaskAssignees(w http.ResponseWriter, r *http.Request) {
-	user, _ := r.Context().Value(userKey).(auth.User)
+	user := currentUser(r)
 	taskID := r.PathValue("id")
-	boardID, _, ok := a.authorizeTask(r.Context(), w, user.ID, taskID, "member")
-	if !ok {
+	taskContext, err := a.store.TaskAccessContext(r.Context(), taskID)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "task not found")
+		return
+	}
+	if err != nil {
+		a.logger.Error("load task access", "error", err)
+		writeError(w, http.StatusInternalServerError, "could not check task access")
 		return
 	}
 	var request struct {
@@ -422,7 +439,37 @@ func (a *API) setTaskAssignees(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	members, err := a.store.BoardMembers(r.Context(), boardID)
+	for i, id := range request.UserIDs {
+		request.UserIDs[i] = strings.TrimSpace(id)
+	}
+	current := taskContext.AssigneeIDs
+	resulting := request.UserIDs
+	if user.Role == permissions.RoleUser {
+		otherCurrent := difference(current, user.ID)
+		otherResulting := difference(resulting, user.ID)
+		if len(otherCurrent) != len(otherResulting) {
+			writeError(w, http.StatusForbidden, "you may only assign or unassign yourself")
+			return
+		}
+		for _, id := range otherCurrent {
+			if !containsString(otherResulting, id) {
+				writeError(w, http.StatusForbidden, "you may only assign or unassign yourself")
+				return
+			}
+		}
+	}
+	action := permissions.ActionTaskAssignOthers
+	if user.Role == permissions.RoleUser {
+		action = permissions.ActionTaskAssignSelf
+	}
+	if !a.authorizeBoardAction(r.Context(), w, user, taskContext.BoardID, action, permissions.Resource{
+		TargetUserID:         user.ID,
+		CurrentAssigneeIDs:   current,
+		ResultingAssigneeIDs: resulting,
+	}) {
+		return
+	}
+	members, err := a.store.BoardMembers(r.Context(), taskContext.BoardID)
 	if err != nil {
 		a.logger.Error("load board members", "error", err)
 		writeError(w, http.StatusInternalServerError, "could not load board members")
@@ -430,13 +477,15 @@ func (a *API) setTaskAssignees(w http.ResponseWriter, r *http.Request) {
 	}
 	byID := make(map[string]model.BoardMember, len(members))
 	for _, member := range members {
-		byID[member.UserID] = member
+		if member.IsActive {
+			byID[member.UserID] = member
+		}
 	}
 	assignees := make([]model.Assignee, 0, len(request.UserIDs))
 	for _, userID := range request.UserIDs {
 		member, exists := byID[userID]
 		if !exists {
-			writeError(w, http.StatusBadRequest, "assignee must be a board member")
+			writeError(w, http.StatusBadRequest, "assignee must be an active board member")
 			return
 		}
 		assignees = append(assignees, model.Assignee{UserID: member.UserID, Email: member.Email})
@@ -452,7 +501,7 @@ func (a *API) setTaskAssignees(w http.ResponseWriter, r *http.Request) {
 func (a *API) addChecklistItem(w http.ResponseWriter, r *http.Request) {
 	user, _ := r.Context().Value(userKey).(auth.User)
 	taskID := r.PathValue("id")
-	if _, _, ok := a.authorizeTask(r.Context(), w, user.ID, taskID, "member"); !ok {
+	if _, ok := a.authorizeTaskAction(r.Context(), w, user, taskID, permissions.ActionTaskUpdate, permissions.Resource{ChangedFields: []string{"checklist"}}); !ok {
 		return
 	}
 	var request struct {
@@ -494,7 +543,7 @@ func (a *API) patchChecklistItem(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not find checklist item")
 		return
 	}
-	if _, _, ok := a.authorizeTask(r.Context(), w, user.ID, taskID, "member"); !ok {
+	if _, ok := a.authorizeTaskAction(r.Context(), w, user, taskID, permissions.ActionTaskUpdate, permissions.Resource{ChangedFields: []string{"checklist"}}); !ok {
 		return
 	}
 	var request checklistPatchRequest
@@ -536,7 +585,7 @@ func (a *API) deleteChecklistItem(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not find checklist item")
 		return
 	}
-	if _, _, ok := a.authorizeTask(r.Context(), w, user.ID, taskID, "member"); !ok {
+	if _, ok := a.authorizeTaskAction(r.Context(), w, user, taskID, permissions.ActionTaskUpdate, permissions.Resource{ChangedFields: []string{"checklist"}}); !ok {
 		return
 	}
 	err = a.store.DeleteChecklistItem(r.Context(), itemID, user.ID, user.Email)
@@ -555,7 +604,7 @@ func (a *API) deleteChecklistItem(w http.ResponseWriter, r *http.Request) {
 func (a *API) reorderChecklist(w http.ResponseWriter, r *http.Request) {
 	user, _ := r.Context().Value(userKey).(auth.User)
 	taskID := r.PathValue("id")
-	if _, _, ok := a.authorizeTask(r.Context(), w, user.ID, taskID, "member"); !ok {
+	if _, ok := a.authorizeTaskAction(r.Context(), w, user, taskID, permissions.ActionTaskUpdate, permissions.Resource{ChangedFields: []string{"checklist"}}); !ok {
 		return
 	}
 	var request struct {
@@ -576,7 +625,7 @@ func (a *API) reorderChecklist(w http.ResponseWriter, r *http.Request) {
 func (a *API) listComments(w http.ResponseWriter, r *http.Request) {
 	user, _ := r.Context().Value(userKey).(auth.User)
 	taskID := r.PathValue("id")
-	if _, _, ok := a.authorizeTask(r.Context(), w, user.ID, taskID, "viewer"); !ok {
+	if _, ok := a.authorizeTaskAction(r.Context(), w, user, taskID, permissions.ActionCommentView, permissions.Resource{}); !ok {
 		return
 	}
 	comments, err := a.store.ListComments(r.Context(), taskID)
@@ -613,7 +662,7 @@ type createCommentRequest struct {
 func (a *API) createComment(w http.ResponseWriter, r *http.Request) {
 	user, _ := r.Context().Value(userKey).(auth.User)
 	taskID := r.PathValue("id")
-	if _, _, ok := a.authorizeTask(r.Context(), w, user.ID, taskID, "member"); !ok {
+	if _, ok := a.authorizeTaskAction(r.Context(), w, user, taskID, permissions.ActionTaskUpdate, permissions.Resource{ChangedFields: []string{"checklist"}}); !ok {
 		return
 	}
 	var request createCommentRequest

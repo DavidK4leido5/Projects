@@ -5,14 +5,18 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/MicahParks/keyfunc/v3"
 	"github.com/golang-jwt/jwt/v5"
 )
 
 type User struct {
-	ID    string `json:"id"`
-	Email string `json:"email"`
+	ID       string    `json:"id"`
+	Email    string    `json:"email"`
+	Role     string    `json:"role"`
+	IsActive bool      `json:"isActive"`
+	IssuedAt time.Time `json:"-"`
 }
 
 type Authenticator struct {
@@ -66,5 +70,9 @@ func (a *Authenticator) Verify(rawToken string) (User, error) {
 		return User{}, errors.New("token has no subject")
 	}
 	email, _ := claims["email"].(string)
-	return User{ID: subject, Email: email}, nil
+	issuedAt := time.Time{}
+	if raw, ok := claims["iat"].(float64); ok {
+		issuedAt = time.Unix(int64(raw), 0).UTC()
+	}
+	return User{ID: subject, Email: email, IssuedAt: issuedAt}, nil
 }

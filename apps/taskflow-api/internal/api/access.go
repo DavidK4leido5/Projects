@@ -5,72 +5,121 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/davidk4leido5/taskflow-api/internal/auth"
+	"github.com/davidk4leido5/taskflow-api/internal/permissions"
 	"github.com/davidk4leido5/taskflow-api/internal/store"
 )
 
-func (a *API) authorizeBoard(ctx context.Context, w http.ResponseWriter, userID, boardID, minimum string) (string, bool) {
-	role, err := a.store.BoardAccess(ctx, userID, boardID)
-	if errors.Is(err, store.ErrNotFound) {
-		writeError(w, http.StatusNotFound, "board not found")
-		return "", false
+func currentUser(r *http.Request) auth.User {
+	user, _ := r.Context().Value(userKey).(auth.User)
+	return user
+}
+
+func policyUser(user auth.User) permissions.User {
+	return permissions.User{ID: user.ID, Role: user.Role, IsActive: user.IsActive}
+}
+
+func (a *API) authorizeGlobal(w http.ResponseWriter, user auth.User, action string, resource permissions.Resource) bool {
+	if err := permissions.AssertCan(policyUser(user), action, resource); err != nil {
+		_ = a.store.AddAudit(context.Background(), user.ID, "rbac.denied", "action", action, nil, map[string]any{"action": action})
+		writeError(w, http.StatusForbidden, "You do not have permission to do that")
+		return false
 	}
-	if errors.Is(err, store.ErrForbidden) {
-		writeError(w, http.StatusForbidden, "you do not have access to this board")
-		return "", false
+	return true
+}
+
+func (a *API) authorizeBoardAction(ctx context.Context, w http.ResponseWriter, user auth.User, boardID, action string, resource permissions.Resource) bool {
+	_, isMember, exists, err := a.store.BoardMembership(ctx, user.ID, boardID)
+	if errors.Is(err, store.ErrNotFound) || !exists {
+		writeError(w, http.StatusNotFound, "board not found")
+		return false
 	}
 	if err != nil {
 		a.logger.Error("check board access", "error", err)
 		writeError(w, http.StatusInternalServerError, "could not check board access")
-		return "", false
+		return false
 	}
-	if !store.RoleAllows(role, minimum) {
-		writeError(w, http.StatusForbidden, "this action requires a higher board role")
-		return "", false
+	if user.Role != permissions.RoleAdmin && !isMember {
+		writeError(w, http.StatusNotFound, "board not found")
+		return false
 	}
-	return role, true
+	resource.BoardID = boardID
+	resource.IsMember = isMember
+	if !a.authorizeGlobal(w, user, action, resource) {
+		return false
+	}
+	return true
 }
 
-func (a *API) authorizeTask(ctx context.Context, w http.ResponseWriter, userID, taskID, minimum string) (string, string, bool) {
-	boardID, err := a.store.TaskBoardID(ctx, taskID)
+func (a *API) authorizeTaskAction(ctx context.Context, w http.ResponseWriter, user auth.User, taskID, action string, resource permissions.Resource) (store.TaskAccessContext, bool) {
+	task, err := a.store.TaskAccessContext(ctx, taskID)
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "task not found")
-		return "", "", false
+		return store.TaskAccessContext{}, false
 	}
 	if err != nil {
-		a.logger.Error("find task board", "error", err)
+		a.logger.Error("load task access", "error", err)
 		writeError(w, http.StatusInternalServerError, "could not check task access")
-		return "", "", false
+		return store.TaskAccessContext{}, false
 	}
-	role, ok := a.authorizeBoard(ctx, w, userID, boardID, minimum)
-	return boardID, role, ok
+	resource.CurrentAssigneeIDs = task.AssigneeIDs
+	if !a.authorizeBoardAction(ctx, w, user, task.BoardID, action, resource) {
+		return store.TaskAccessContext{}, false
+	}
+	return task, true
 }
 
-func (a *API) authorizeComment(ctx context.Context, w http.ResponseWriter, userID, commentID, minimum string) (store.CommentContext, string, bool) {
+func (a *API) authorizeCommentAction(ctx context.Context, w http.ResponseWriter, user auth.User, commentID, action string, resource permissions.Resource) (store.CommentContext, bool) {
 	comment, err := a.store.CommentContext(ctx, commentID)
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "comment not found")
-		return store.CommentContext{}, "", false
+		return store.CommentContext{}, false
 	}
 	if err != nil {
-		a.logger.Error("find comment", "error", err)
+		a.logger.Error("load comment access", "error", err)
 		writeError(w, http.StatusInternalServerError, "could not check comment access")
-		return store.CommentContext{}, "", false
+		return store.CommentContext{}, false
 	}
-	role, ok := a.authorizeBoard(ctx, w, userID, comment.BoardID, minimum)
-	return comment, role, ok
+	resource.CommentAuthorID = comment.AuthorID
+	if !a.authorizeBoardAction(ctx, w, user, comment.BoardID, action, resource) {
+		return store.CommentContext{}, false
+	}
+	return comment, true
 }
 
-func (a *API) authorizeAttachment(ctx context.Context, w http.ResponseWriter, userID, attachmentID, minimum string) (store.AttachmentContext, string, bool) {
+func (a *API) authorizeAttachmentAction(ctx context.Context, w http.ResponseWriter, user auth.User, attachmentID, action string) (store.AttachmentContext, bool) {
 	attachment, err := a.store.AttachmentContext(ctx, attachmentID)
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "attachment not found")
-		return store.AttachmentContext{}, "", false
+		return store.AttachmentContext{}, false
 	}
 	if err != nil {
-		a.logger.Error("find attachment", "error", err)
+		a.logger.Error("load attachment access", "error", err)
 		writeError(w, http.StatusInternalServerError, "could not check attachment access")
-		return store.AttachmentContext{}, "", false
+		return store.AttachmentContext{}, false
 	}
-	role, ok := a.authorizeBoard(ctx, w, userID, attachment.BoardID, minimum)
-	return attachment, role, ok
+	resource := permissions.Resource{}
+	if !a.authorizeBoardAction(ctx, w, user, attachment.BoardID, action, resource) {
+		return store.AttachmentContext{}, false
+	}
+	return attachment, true
+}
+
+func difference(values []string, excluded string) []string {
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		if value != excluded {
+			out = append(out, value)
+		}
+	}
+	return out
+}
+
+func containsString(values []string, target string) bool {
+	for _, value := range values {
+		if value == target {
+			return true
+		}
+	}
+	return false
 }

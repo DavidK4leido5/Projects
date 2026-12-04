@@ -131,6 +131,8 @@ interface BoardCardProps {
   board: Board;
   interactive?: boolean;
   pending?: boolean;
+  /** Board settings/actions require board:update permission. */
+  canManage?: boolean;
   onPinToggle?: (boardId: string) => void;
   onRename?: (boardId: string, name: string) => void;
   onToggleArchive?: (boardId: string) => void;
@@ -141,6 +143,7 @@ export function BoardCard({
   board,
   interactive = true,
   pending = false,
+  canManage = true,
   onPinToggle,
   onRename,
   onToggleArchive,
@@ -220,7 +223,7 @@ export function BoardCard({
               ) : null}
             </p>
           </div>
-          {interactive ? (
+          {interactive && canManage ? (
             <div className="pointer-events-auto">
               <BoardActionsMenu
                 board={board}
@@ -300,6 +303,7 @@ interface BoardRowProps {
   board: Board;
   className?: string;
   pending?: boolean;
+  canManage?: boolean;
   onPinToggle?: (boardId: string) => void;
   onToggleArchive?: (boardId: string) => void;
   onDelete?: (boardId: string) => void;
@@ -309,6 +313,7 @@ export function BoardRow({
   board,
   className,
   pending = false,
+  canManage = true,
   onPinToggle,
   onToggleArchive,
   onDelete,
@@ -368,15 +373,17 @@ export function BoardRow({
           {board.progress}%
         </span>
         <AvatarGroup members={board.members} max={3} className="hidden shrink-0 lg:flex" />
-        <div className="pointer-events-auto">
-          <BoardActionsMenu
-            board={board}
-            pending={pending}
-            onPinToggle={onPinToggle}
-            onToggleArchive={onToggleArchive}
-            onDelete={onDelete}
-          />
-        </div>
+        {canManage ? (
+          <div className="pointer-events-auto">
+            <BoardActionsMenu
+              board={board}
+              pending={pending}
+              onPinToggle={onPinToggle}
+              onToggleArchive={onToggleArchive}
+              onDelete={onDelete}
+            />
+          </div>
+        ) : null}
       </div>
     </div>
   );

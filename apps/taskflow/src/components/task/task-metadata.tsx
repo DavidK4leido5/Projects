@@ -1,4 +1,4 @@
-import { CalendarDays, Check, Flag, Siren, UserPlus, X } from "lucide-react";
+import { CalendarDays, Check, Flag, Siren, UserMinus, UserPlus, X } from "lucide-react";
 import { Link } from "@/components/shared/app-link";
 import { useState, type ReactNode } from "react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -39,6 +39,8 @@ interface TaskMetadataProps {
   board: Board;
   labels: TaskLabel[];
   members: Member[];
+  currentUser: Member;
+  canAssignOthers: boolean;
   variant: "sidebar" | "accordion";
   onToggleAssignee: (member: Member) => void;
   onPriorityChange: (priority: Priority) => void;
@@ -80,8 +82,34 @@ function AssigneeSummary({ task }: { task: Task }) {
 function AssigneesField({
   task,
   members,
+  currentUser,
+  canAssignOthers,
   onToggleAssignee,
-}: Pick<TaskMetadataProps, "task" | "members" | "onToggleAssignee">) {
+}: Pick<
+  TaskMetadataProps,
+  "task" | "members" | "currentUser" | "canAssignOthers" | "onToggleAssignee"
+>) {
+  if (!canAssignOthers) {
+    const assigned = task.assignees.some((assignee) => assignee.id === currentUser.id);
+    return (
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="h-7 gap-1.5 px-2 text-[11px] font-medium"
+        onClick={() => onToggleAssignee(currentUser)}
+        aria-label={assigned ? "Unassign me from this task" : "Assign this task to me"}
+      >
+        {assigned ? (
+          <UserMinus className="size-3.5" aria-hidden="true" />
+        ) : (
+          <UserPlus className="size-3.5" aria-hidden="true" />
+        )}
+        {assigned ? "Unassign me" : "Assign to me"}
+      </Button>
+    );
+  }
+
   return (
     <Popover>
       <PopoverTrigger
@@ -311,6 +339,8 @@ function DetailsFields(props: TaskMetadataProps) {
         <AssigneesField
           task={props.task}
           members={props.members}
+          currentUser={props.currentUser}
+          canAssignOthers={props.canAssignOthers}
           onToggleAssignee={props.onToggleAssignee}
         />
       </MetadataRow>
@@ -380,6 +410,8 @@ export function TaskMetadata(props: TaskMetadataProps) {
           <AssigneesField
             task={props.task}
             members={props.members}
+            currentUser={props.currentUser}
+            canAssignOthers={props.canAssignOthers}
             onToggleAssignee={props.onToggleAssignee}
           />
         </AccordionRow>

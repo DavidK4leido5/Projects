@@ -9,19 +9,20 @@ import (
 )
 
 type Config struct {
-	Port         string
-	DatabaseURL  string
-	JWTSecret    string
-	SupabaseURL  string
-	JWKSURL      string
-	CORSOrigins  []string
-	RunWorkers   bool
-	PollInterval time.Duration
-	MaxRetries   int
-	ResendAPIKey string
-	EmailFrom    string
-	AppURL       string
-	Environment  string
+	Port              string
+	DatabaseURL       string
+	JWTSecret         string
+	SupabaseURL       string
+	JWKSURL           string
+	CORSOrigins       []string
+	RunWorkers        bool
+	PollInterval      time.Duration
+	MaxRetries        int
+	ResendAPIKey      string
+	EmailFrom         string
+	AppURL            string
+	Environment       string
+	InitialAdminEmail string
 }
 
 func Load() (Config, error) {
@@ -32,19 +33,20 @@ func Load() (Config, error) {
 	}
 
 	cfg := Config{
-		Port:         getenv("PORT", "8080"),
-		DatabaseURL:  os.Getenv("DATABASE_URL"),
-		JWTSecret:    os.Getenv("SUPABASE_JWT_SECRET"),
-		SupabaseURL:  supabaseURL,
-		JWKSURL:      jwksURL,
-		CORSOrigins:  split(getenv("CORS_ORIGINS", "http://localhost:5173")),
-		RunWorkers:   getenv("RUN_WORKERS", "true") == "true",
-		PollInterval: duration(getenv("POLL_INTERVAL", "1s")),
-		MaxRetries:   integer(getenv("MAX_RETRIES", "5"), 5),
-		ResendAPIKey: os.Getenv("RESEND_API_KEY"),
-		EmailFrom:    getenv("EMAIL_FROM", "Taskflow <notifications@example.com>"),
-		AppURL:       getenv("APP_URL", "http://localhost:5173"),
-		Environment:  getenv("GO_ENV", "development"),
+		Port:              getenv("PORT", "8080"),
+		DatabaseURL:       os.Getenv("DATABASE_URL"),
+		JWTSecret:         os.Getenv("SUPABASE_JWT_SECRET"),
+		SupabaseURL:       supabaseURL,
+		JWKSURL:           jwksURL,
+		CORSOrigins:       split(getenv("CORS_ORIGINS", "http://localhost:5173")),
+		RunWorkers:        getenv("RUN_WORKERS", "true") == "true",
+		PollInterval:      duration(getenv("POLL_INTERVAL", "1s")),
+		MaxRetries:        integer(getenv("MAX_RETRIES", "5"), 5),
+		ResendAPIKey:      os.Getenv("RESEND_API_KEY"),
+		EmailFrom:         getenv("EMAIL_FROM", "Taskflow <notifications@example.com>"),
+		AppURL:            getenv("APP_URL", "http://localhost:5173"),
+		Environment:       getenv("GO_ENV", "development"),
+		InitialAdminEmail: strings.TrimSpace(os.Getenv("INITIAL_ADMIN_EMAIL")),
 	}
 
 	if cfg.DatabaseURL == "" {

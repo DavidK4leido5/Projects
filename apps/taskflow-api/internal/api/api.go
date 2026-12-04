@@ -14,6 +14,7 @@ import (
 	"github.com/davidk4leido5/taskflow-api/internal/auth"
 	"github.com/davidk4leido5/taskflow-api/internal/config"
 	"github.com/davidk4leido5/taskflow-api/internal/model"
+	"github.com/davidk4leido5/taskflow-api/internal/permissions"
 	"github.com/davidk4leido5/taskflow-api/internal/store"
 )
 
@@ -33,16 +34,22 @@ func (a *API) Router() http.Handler {
 	mux.HandleFunc("GET /healthz", a.health)
 	mux.HandleFunc("GET /readyz", a.health)
 	mux.Handle("GET /api/me", a.requireUser(http.HandlerFunc(a.me)))
+	mux.Handle("GET /api/users", a.requireUser(http.HandlerFunc(a.listUsers)))
+	mux.Handle("POST /api/users", a.requireUser(http.HandlerFunc(a.createUser)))
+	mux.Handle("PATCH /api/users/{id}", a.requireUser(http.HandlerFunc(a.patchUser)))
+	mux.Handle("DELETE /api/users/{id}", a.requireUser(http.HandlerFunc(a.deleteUser)))
+	mux.Handle("PUT /api/users/{id}/boards", a.requireUser(http.HandlerFunc(a.replaceUserBoards)))
+	mux.Handle("GET /api/audit", a.requireUser(http.HandlerFunc(a.listAudit)))
 	mux.Handle("GET /api/bootstrap", a.requireUser(http.HandlerFunc(a.bootstrap)))
 	mux.Handle("GET /api/boards", a.requireUser(http.HandlerFunc(a.listBoards)))
 	mux.Handle("POST /api/boards", a.requireUser(http.HandlerFunc(a.createBoard)))
+	mux.Handle("GET /api/boards/{id}", a.requireUser(http.HandlerFunc(a.getBoard)))
 	mux.Handle("PATCH /api/boards/{id}", a.requireUser(http.HandlerFunc(a.patchBoard)))
 	mux.Handle("DELETE /api/boards/{id}", a.requireUser(http.HandlerFunc(a.deleteBoard)))
 	mux.Handle("GET /api/members", a.requireUser(http.HandlerFunc(a.listWorkspaceMembers)))
 	mux.Handle("PATCH /api/workspace/members/{userId}", a.requireUser(http.HandlerFunc(a.patchWorkspaceMemberRole)))
 	mux.Handle("GET /api/boards/{id}/members", a.requireUser(http.HandlerFunc(a.listBoardMembers)))
 	mux.Handle("POST /api/boards/{id}/members", a.requireUser(http.HandlerFunc(a.addBoardMember)))
-	mux.Handle("PATCH /api/boards/{id}/members/{userId}", a.requireUser(http.HandlerFunc(a.patchBoardMember)))
 	mux.Handle("DELETE /api/boards/{id}/members/{userId}", a.requireUser(http.HandlerFunc(a.removeBoardMember)))
 	mux.Handle("GET /api/labels", a.requireUser(http.HandlerFunc(a.listLabels)))
 	mux.Handle("GET /api/tasks", a.requireUser(http.HandlerFunc(a.listTasks)))
@@ -84,6 +91,28 @@ func (a *API) requireUser(next http.Handler) http.Handler {
 			writeError(w, http.StatusUnauthorized, err.Error())
 			return
 		}
+		account, err := a.store.UserAccount(r.Context(), user.ID)
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusUnauthorized, "account not found")
+			return
+		}
+		if err != nil {
+			a.logger.Error("load account", "error", err)
+			writeError(w, http.StatusInternalServerError, "could not load account")
+			return
+		}
+		if !account.IsActive {
+			writeError(w, http.StatusForbidden, "account is deactivated")
+			return
+		}
+		if account.SessionsInvalidBefore != nil &&
+			(user.IssuedAt.IsZero() || user.IssuedAt.Before(*account.SessionsInvalidBefore)) {
+			writeError(w, http.StatusUnauthorized, "session has been invalidated")
+			return
+		}
+		user.Email = account.Email
+		user.Role = account.Role
+		user.IsActive = account.IsActive
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userKey, user)))
 	})
 }
@@ -170,7 +199,7 @@ func (a *API) createTask(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "boardId is required")
 		return
 	}
-	if _, ok := a.authorizeBoard(r.Context(), w, user.ID, request.BoardID, "member"); !ok {
+	if !a.authorizeBoardAction(r.Context(), w, user, request.BoardID, permissions.ActionTaskCreate, permissions.Resource{}) {
 		return
 	}
 	request.Title = strings.TrimSpace(request.Title)
@@ -258,30 +287,62 @@ type patchTaskRequest struct {
 }
 
 func (a *API) patchTask(w http.ResponseWriter, r *http.Request) {
-	user, _ := r.Context().Value(userKey).(auth.User)
+	user := currentUser(r)
 	id := r.PathValue("id")
 	if id == "" {
 		writeError(w, http.StatusBadRequest, "missing task id")
 		return
 	}
-	currentBoardID, role, ok := a.authorizeTask(r.Context(), w, user.ID, id, "member")
-	if !ok {
-		return
-	}
-	_ = role
 	var request patchTaskRequest
 	if err := decodeJSON(r, &request); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
+	taskContext, err := a.store.TaskAccessContext(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "task not found")
+		return
+	}
+	if err != nil {
+		a.logger.Error("load task", "error", err)
+		writeError(w, http.StatusInternalServerError, "could not load task")
+		return
+	}
+
+	changedFields := make([]string, 0, 5)
+	if request.Status != nil {
+		changedFields = append(changedFields, "status")
+	}
+	if request.Description != nil {
+		changedFields = append(changedFields, "description")
+	}
+	if request.Priority != nil {
+		changedFields = append(changedFields, "priority")
+	}
+	if request.DueAt.Set {
+		changedFields = append(changedFields, "dueAt")
+	}
+	if request.Title != nil {
+		changedFields = append(changedFields, "title")
+	}
+	if request.Subtitle != nil {
+		changedFields = append(changedFields, "subtitle")
+	}
+	if request.BoardID != nil {
+		changedFields = append(changedFields, "boardId")
+	}
+	if request.NotifyEmail.Set {
+		changedFields = append(changedFields, "notifyEmail")
+	}
+	if !a.authorizeBoardAction(r.Context(), w, user, taskContext.BoardID, permissions.ActionTaskUpdate, permissions.Resource{
+		ChangedFields: changedFields,
+	}) {
+		return
+	}
 
 	patch := store.TaskPatch{
-		BoardID:     request.BoardID,
-		Title:       request.Title,
-		Subtitle:    request.Subtitle,
-		Description: request.Description,
-		Status:      request.Status,
-		Priority:    request.Priority,
+		BoardID: request.BoardID, Title: request.Title, Subtitle: request.Subtitle,
+		Description: request.Description, Status: request.Status, Priority: request.Priority,
 	}
 	if patch.Subtitle != nil {
 		trimmed := strings.TrimSpace(*patch.Subtitle)
@@ -325,14 +386,13 @@ func (a *API) patchTask(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "boardId cannot be empty")
 			return
 		}
-		if destination != currentBoardID {
-			if _, ok := a.authorizeBoard(r.Context(), w, user.ID, destination, "member"); !ok {
+		if destination != taskContext.BoardID {
+			if !a.authorizeBoardAction(r.Context(), w, user, destination, permissions.ActionTaskUpdate, permissions.Resource{}) {
 				return
 			}
 		}
 		patch.BoardID = &destination
 	}
-
 	if request.NotifyEmail.Set {
 		if request.NotifyEmail.Value == nil || strings.TrimSpace(*request.NotifyEmail.Value) == "" {
 			patch.ClearNotify = true
@@ -370,7 +430,7 @@ func (a *API) deleteTask(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "missing task id")
 		return
 	}
-	if _, _, ok := a.authorizeTask(r.Context(), w, user.ID, id, "member"); !ok {
+	if _, ok := a.authorizeTaskAction(r.Context(), w, user, id, permissions.ActionTaskDelete, permissions.Resource{}); !ok {
 		return
 	}
 	err := a.store.DeleteTask(r.Context(), id, user.ID)
@@ -383,6 +443,7 @@ func (a *API) deleteTask(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not delete task")
 		return
 	}
+	_ = a.store.AddAudit(r.Context(), user.ID, "task.delete", "task", id, nil, nil)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -428,5 +489,18 @@ func writeJSON(w http.ResponseWriter, status int, payload any) {
 }
 
 func writeError(w http.ResponseWriter, status int, message string) {
-	writeJSON(w, status, map[string]string{"error": message})
+	code := "INTERNAL"
+	switch status {
+	case http.StatusUnauthorized:
+		code = "UNAUTHORIZED"
+	case http.StatusForbidden:
+		code = "FORBIDDEN"
+	case http.StatusNotFound:
+		code = "NOT_FOUND"
+	case http.StatusBadRequest:
+		code = "VALIDATION"
+	case http.StatusConflict:
+		code = "CONFLICT"
+	}
+	writeJSON(w, status, map[string]string{"error": message, "code": code, "message": message})
 }

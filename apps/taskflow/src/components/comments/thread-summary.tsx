@@ -9,8 +9,8 @@ import { CommentItem, type CommentItemActions } from "./comment-item";
 
 interface ThreadSummaryProps {
   replies: TaskComment[];
-  currentUser: Member;
-  isAdmin: boolean;
+  boardId: string;
+  assignableMembers: Member[];
   unreadIds: Set<string>;
   search?: string;
   actions: CommentItemActions;
@@ -18,8 +18,8 @@ interface ThreadSummaryProps {
 
 export function ThreadSummary({
   replies,
-  currentUser,
-  isAdmin,
+  boardId,
+  assignableMembers,
   unreadIds,
   search,
   actions,
@@ -85,8 +85,8 @@ export function ThreadSummary({
             <li key={reply.id}>
               <CommentItem
                 comment={reply}
-                currentUser={currentUser}
-                isAdmin={isAdmin}
+                boardId={boardId}
+                assignableMembers={assignableMembers}
                 isReply
                 isUnread={unreadIds.has(reply.id)}
                 search={search}

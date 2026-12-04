@@ -1,11 +1,10 @@
+import type { Role } from "@/permissions/policy";
 import type { Member } from "./task";
-
-export type WorkspaceRole = "admin" | "member";
-export type BoardRole = "admin" | "member" | "viewer";
 
 export interface Profile extends Member {
   email: string;
-  role: WorkspaceRole;
+  role: Role;
+  isActive: boolean;
 }
 
 export interface BoardMembership {
@@ -13,7 +12,14 @@ export interface BoardMembership {
   email: string;
   name: string;
   avatarUrl?: string;
-  role: BoardRole;
+  role: Role;
+  isActive: boolean;
+  addedAt?: string;
+}
+
+export interface AdminUser extends Profile {
+  boards: Array<{ id: string; name: string }>;
+  createdAt?: string;
 }
 
 export interface Attachment {

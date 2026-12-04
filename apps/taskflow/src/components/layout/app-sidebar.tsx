@@ -14,6 +14,7 @@ import {
   Settings,
   UserRound,
   Users,
+  UserCog,
   type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -45,6 +46,8 @@ import {
 import { AvatarGroup } from "@/components/shared/avatar-group";
 import { GlobalAdminMembersDialog } from "@/components/members";
 import { useWorkspace } from "@/hooks/use-workspace";
+import { usePermissions } from "@/hooks/use-permissions";
+import { ACTIONS } from "@/permissions/policy";
 import { supabase } from "@/lib/supabase";
 import { getAvatarGradient, getInitials } from "@/lib/task-utils";
 import { tintStyles } from "@/lib/tone-styles";
@@ -97,6 +100,8 @@ export function AppSidebar() {
   const router = useRouter();
   const { setOpen: setCommandOpen } = useCommandMenu();
   const { boards, currentUser, members, tasks } = useWorkspace();
+  const { can, isAdmin } = usePermissions();
+  const canCreateBoard = can(ACTIONS.boardCreate);
   const [pinnedOpen, setPinnedOpen] = useState(true);
   const [membersOpen, setMembersOpen] = useState(false);
 
@@ -143,16 +148,18 @@ export function AppSidebar() {
           </div>
 
           <SidebarMenu className="mt-1 gap-1">
-            <SidebarMenuItem>
-              <SidebarMenuButton
-                render={<Link href="/boards?new=1" />}
-                tooltip="New board"
-                className="h-8 gap-2 rounded-lg border border-sidebar-border bg-card px-2 text-[13px] font-medium text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.04)] hover:bg-card hover:ring-1 hover:ring-border/70 dark:bg-card"
-              >
-                <Plus aria-hidden="true" />
-                <span className="truncate">New board</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
+            {canCreateBoard ? (
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  render={<Link href="/boards?new=1" />}
+                  tooltip="New board"
+                  className="h-8 gap-2 rounded-lg border border-sidebar-border bg-card px-2 text-[13px] font-medium text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.04)] hover:bg-card hover:ring-1 hover:ring-border/70 dark:bg-card"
+                >
+                  <Plus aria-hidden="true" />
+                  <span className="truncate">New board</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            ) : null}
             <SidebarMenuItem>
               <button
                 type="button"
@@ -268,22 +275,30 @@ export function AppSidebar() {
                   </span>
                 </div>
                 <SidebarMenu className="mt-0.5">
-                  <SidebarMenuItem>
-                    <SidebarMenuButton
-                      tooltip={
-                        currentUser.role === "admin"
-                          ? "Manage workspace members"
-                          : "Workspace members"
-                      }
-                      onClick={() => setMembersOpen(true)}
-                      className={navItemClass}
-                    >
-                      <Users aria-hidden="true" />
-                      <span className="truncate">
-                        {currentUser.role === "admin" ? "Manage members" : "Members"}
-                      </span>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
+                  {isAdmin ? (
+                    <>
+                      <SidebarMenuItem>
+                        <SidebarMenuButton
+                          tooltip="Manage workspace members"
+                          onClick={() => setMembersOpen(true)}
+                          className={navItemClass}
+                        >
+                          <Users aria-hidden="true" />
+                          <span className="truncate">Manage members</span>
+                        </SidebarMenuButton>
+                      </SidebarMenuItem>
+                      <SidebarMenuItem>
+                        <SidebarMenuButton
+                          render={<Link href="/admin/users" />}
+                          tooltip="User management"
+                          className={navItemClass}
+                        >
+                          <UserCog aria-hidden="true" />
+                          <span className="truncate">User management</span>
+                        </SidebarMenuButton>
+                      </SidebarMenuItem>
+                    </>
+                  ) : null}
                 </SidebarMenu>
               </SidebarGroupContent>
             </SidebarGroup>
@@ -395,7 +410,9 @@ export function AppSidebar() {
             </div>
           </div>
         </SidebarFooter>
-        <GlobalAdminMembersDialog open={membersOpen} onOpenChange={setMembersOpen} />
+        {isAdmin ? (
+          <GlobalAdminMembersDialog open={membersOpen} onOpenChange={setMembersOpen} />
+        ) : null}
       </aside>
     </Sidebar>
   );

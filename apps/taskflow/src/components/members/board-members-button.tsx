@@ -2,27 +2,25 @@ import { useState } from "react";
 import { Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useWorkspace } from "@/hooks/use-workspace";
-import type { BoardRole } from "@/types/collab";
+import { usePermissions } from "@/hooks/use-permissions";
+import { ACTIONS } from "@/permissions/policy";
 import { BoardMembersDialog } from "./board-members-dialog";
 
 interface BoardMembersButtonProps {
   boardId: string;
   boardName: string;
-  currentRole: BoardRole;
+  /** Kept for callers from the previous board-role model. */
+  currentRole?: string;
   canManage?: boolean;
 }
 
-export function BoardMembersButton({
-  boardId,
-  boardName,
-  currentRole,
-  canManage,
-}: BoardMembersButtonProps) {
+export function BoardMembersButton({ boardId, boardName }: BoardMembersButtonProps) {
   const { boards } = useWorkspace();
+  const { can } = usePermissions();
   const [open, setOpen] = useState(false);
   const board = boards.find((item) => item.id === boardId);
   const count = board?.memberCount ?? board?.members.length;
-  const manage = canManage ?? currentRole === "admin";
+  const manage = can(ACTIONS.boardMembersManage, { boardId, isMember: true });
   const label = manage ? "Manage board members" : "View board members";
 
   return (

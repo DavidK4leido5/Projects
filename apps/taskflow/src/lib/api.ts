@@ -1,7 +1,8 @@
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "./supabase";
 import { supabaseApi } from "./supabase-api";
-import type { BoardRole, Profile } from "@/types/collab";
+import type { Role } from "@/permissions/policy";
+import type { Profile } from "@/types/collab";
 
 export const API_BASE_URL = (
   import.meta.env.VITE_API_URL?.trim() || "http://localhost:8080"
@@ -9,10 +10,12 @@ export const API_BASE_URL = (
 
 export class ApiError extends Error {
   readonly status: number;
-  constructor(message: string, status: number) {
+  readonly code?: string;
+  constructor(message: string, status: number, code?: string) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -28,7 +31,7 @@ interface ApiBoard {
   createdBy: string;
   createdAt: string;
   updatedAt: string;
-  role?: BoardRole;
+  role?: Role;
   memberCount?: number;
 }
 
@@ -87,6 +90,7 @@ export interface BootstrapPayload {
 }
 
 let token: string | null = null;
+let signingOut = false;
 let backend: "rest" | "supabase" =
   import.meta.env.VITE_DATA_MODE === "supabase" ? "supabase" : "rest";
 
@@ -136,11 +140,24 @@ async function request<T>(path: string, options: { method?: string; body?: unkno
   }
 
   if (!response.ok) {
+    const body =
+      payload && typeof payload === "object" ? (payload as Record<string, unknown>) : null;
     const message =
-      payload && typeof payload === "object" && "error" in payload
-        ? String((payload as { error: unknown }).error)
-        : `The Taskflow API returned HTTP ${response.status}.`;
-    throw new ApiError(message, response.status);
+      body && typeof body.message === "string"
+        ? body.message
+        : body && typeof body.error === "string"
+          ? body.error
+          : `The Taskflow API returned HTTP ${response.status}.`;
+    const code = body && typeof body.code === "string" ? body.code : undefined;
+
+    if (response.status === 401 && !signingOut) {
+      signingOut = true;
+      void supabase.auth.signOut().finally(() => {
+        signingOut = false;
+      });
+    }
+
+    throw new ApiError(message, response.status, code);
   }
 
   return payload as T;

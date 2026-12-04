@@ -6,14 +6,14 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/davidk4leido5/taskflow-api/internal/auth"
+	"github.com/davidk4leido5/taskflow-api/internal/permissions"
 	"github.com/davidk4leido5/taskflow-api/internal/store"
 )
 
 func (a *API) taskThread(w http.ResponseWriter, r *http.Request) {
-	user, _ := r.Context().Value(userKey).(auth.User)
+	user := currentUser(r)
 	taskID := r.PathValue("id")
-	if _, _, ok := a.authorizeTask(r.Context(), w, user.ID, taskID, "viewer"); !ok {
+	if _, ok := a.authorizeTaskAction(r.Context(), w, user, taskID, permissions.ActionTaskView, permissions.Resource{}); !ok {
 		return
 	}
 	thread, err := a.store.Thread(r.Context(), taskID, user.ID)
@@ -26,10 +26,16 @@ func (a *API) taskThread(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) patchComment(w http.ResponseWriter, r *http.Request) {
-	user, _ := r.Context().Value(userKey).(auth.User)
+	user := currentUser(r)
 	commentID := r.PathValue("id")
-	comment, role, ok := a.authorizeComment(r.Context(), w, user.ID, commentID, "member")
-	if !ok {
+	comment, err := a.store.CommentContext(r.Context(), commentID)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "comment not found")
+		return
+	}
+	if err != nil {
+		a.logger.Error("load comment", "error", err)
+		writeError(w, http.StatusInternalServerError, "could not load comment")
 		return
 	}
 	var request struct {
@@ -45,6 +51,31 @@ func (a *API) patchComment(w http.ResponseWriter, r *http.Request) {
 	}
 	if (request.BodyHTML == nil) != (request.PlainText == nil) {
 		writeError(w, http.StatusBadRequest, "bodyHtml and plainText must be provided together")
+		return
+	}
+	resource := permissions.Resource{CommentAuthorID: comment.AuthorID}
+	if request.PlainText != nil {
+		action := permissions.ActionCommentUpdateOwn
+		if comment.AuthorID != user.ID {
+			action = permissions.ActionCommentUpdateAny
+		}
+		if !a.authorizeBoardAction(r.Context(), w, user, comment.BoardID, action, resource) {
+			return
+		}
+	}
+	if request.Resolved != nil {
+		action := permissions.ActionCommentResolveOwn
+		if comment.AuthorID != user.ID {
+			action = permissions.ActionCommentResolveAny
+		}
+		if !a.authorizeBoardAction(r.Context(), w, user, comment.BoardID, action, resource) {
+			return
+		}
+	}
+	if request.AssigneeID.Set && !a.authorizeBoardAction(r.Context(), w, user, comment.BoardID, permissions.ActionCommentAssign, resource) {
+		return
+	}
+	if request.Pinned != nil && !a.authorizeBoardAction(r.Context(), w, user, comment.BoardID, permissions.ActionCommentPin, resource) {
 		return
 	}
 	if request.PlainText != nil {
@@ -84,7 +115,7 @@ func (a *API) patchComment(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	err := a.store.UpdateThreadComment(r.Context(), commentID, user.ID, role, store.UpdateCommentInput{
+	err = a.store.UpdateThreadComment(r.Context(), commentID, user.ID, store.UpdateCommentInput{
 		BodyHTML: request.BodyHTML, PlainText: request.PlainText,
 		Resolved: request.Resolved, AssigneeSet: request.AssigneeID.Set,
 		AssigneeID: request.AssigneeID.Value, Pinned: request.Pinned,
@@ -112,13 +143,26 @@ func (a *API) patchComment(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) deleteComment(w http.ResponseWriter, r *http.Request) {
-	user, _ := r.Context().Value(userKey).(auth.User)
+	user := currentUser(r)
 	commentID := r.PathValue("id")
-	_, role, ok := a.authorizeComment(r.Context(), w, user.ID, commentID, "member")
-	if !ok {
+	comment, err := a.store.CommentContext(r.Context(), commentID)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "comment not found")
 		return
 	}
-	err := a.store.DeleteThreadComment(r.Context(), commentID, user.ID, role)
+	if err != nil {
+		a.logger.Error("load comment", "error", err)
+		writeError(w, http.StatusInternalServerError, "could not load comment")
+		return
+	}
+	action := permissions.ActionCommentDeleteOwn
+	if comment.AuthorID != user.ID {
+		action = permissions.ActionCommentDeleteAny
+	}
+	if !a.authorizeBoardAction(r.Context(), w, user, comment.BoardID, action, permissions.Resource{CommentAuthorID: comment.AuthorID}) {
+		return
+	}
+	err = a.store.DeleteThreadComment(r.Context(), commentID, user.ID)
 	if errors.Is(err, store.ErrForbidden) {
 		writeError(w, http.StatusForbidden, "only the author or a board admin can delete this comment")
 		return
@@ -136,9 +180,9 @@ func (a *API) deleteComment(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) getTaskRead(w http.ResponseWriter, r *http.Request) {
-	user, _ := r.Context().Value(userKey).(auth.User)
+	user := currentUser(r)
 	taskID := r.PathValue("id")
-	if _, _, ok := a.authorizeTask(r.Context(), w, user.ID, taskID, "viewer"); !ok {
+	if _, ok := a.authorizeTaskAction(r.Context(), w, user, taskID, permissions.ActionTaskView, permissions.Resource{}); !ok {
 		return
 	}
 	readAt, err := a.store.TaskReadAt(r.Context(), user.ID, taskID)
@@ -151,9 +195,9 @@ func (a *API) getTaskRead(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) markTaskRead(w http.ResponseWriter, r *http.Request) {
-	user, _ := r.Context().Value(userKey).(auth.User)
+	user := currentUser(r)
 	taskID := r.PathValue("id")
-	if _, _, ok := a.authorizeTask(r.Context(), w, user.ID, taskID, "viewer"); !ok {
+	if _, ok := a.authorizeTaskAction(r.Context(), w, user, taskID, permissions.ActionTaskView, permissions.Resource{}); !ok {
 		return
 	}
 	readAt, err := a.store.MarkTaskRead(r.Context(), user.ID, taskID)
@@ -166,9 +210,9 @@ func (a *API) markTaskRead(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) listWatchers(w http.ResponseWriter, r *http.Request) {
-	user, _ := r.Context().Value(userKey).(auth.User)
+	user := currentUser(r)
 	taskID := r.PathValue("id")
-	if _, _, ok := a.authorizeTask(r.Context(), w, user.ID, taskID, "viewer"); !ok {
+	if _, ok := a.authorizeTaskAction(r.Context(), w, user, taskID, permissions.ActionTaskView, permissions.Resource{}); !ok {
 		return
 	}
 	watchers, err := a.store.Watchers(r.Context(), taskID)
@@ -181,9 +225,9 @@ func (a *API) listWatchers(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) watchTask(w http.ResponseWriter, r *http.Request) {
-	user, _ := r.Context().Value(userKey).(auth.User)
+	user := currentUser(r)
 	taskID := r.PathValue("id")
-	if _, _, ok := a.authorizeTask(r.Context(), w, user.ID, taskID, "member"); !ok {
+	if _, ok := a.authorizeTaskAction(r.Context(), w, user, taskID, permissions.ActionTaskView, permissions.Resource{}); !ok {
 		return
 	}
 	if err := a.store.WatchTask(r.Context(), taskID, user.ID); err != nil {
@@ -195,9 +239,9 @@ func (a *API) watchTask(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) unwatchTask(w http.ResponseWriter, r *http.Request) {
-	user, _ := r.Context().Value(userKey).(auth.User)
+	user := currentUser(r)
 	taskID := r.PathValue("id")
-	if _, _, ok := a.authorizeTask(r.Context(), w, user.ID, taskID, "member"); !ok {
+	if _, ok := a.authorizeTaskAction(r.Context(), w, user, taskID, permissions.ActionTaskView, permissions.Resource{}); !ok {
 		return
 	}
 	if err := a.store.UnwatchTask(r.Context(), taskID, user.ID); err != nil {
@@ -209,9 +253,9 @@ func (a *API) unwatchTask(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) listTaskAttachments(w http.ResponseWriter, r *http.Request) {
-	user, _ := r.Context().Value(userKey).(auth.User)
+	user := currentUser(r)
 	taskID := r.PathValue("id")
-	if _, _, ok := a.authorizeTask(r.Context(), w, user.ID, taskID, "viewer"); !ok {
+	if _, ok := a.authorizeTaskAction(r.Context(), w, user, taskID, permissions.ActionTaskView, permissions.Resource{}); !ok {
 		return
 	}
 	attachments, err := a.store.ListTaskAttachments(r.Context(), taskID)
@@ -224,12 +268,13 @@ func (a *API) listTaskAttachments(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) addTaskAttachment(w http.ResponseWriter, r *http.Request) {
-	user, _ := r.Context().Value(userKey).(auth.User)
+	user := currentUser(r)
 	taskID := r.PathValue("id")
-	boardID, _, ok := a.authorizeTask(r.Context(), w, user.ID, taskID, "member")
+	taskContext, ok := a.authorizeTaskAction(r.Context(), w, user, taskID, permissions.ActionTaskUpdate, permissions.Resource{ChangedFields: []string{"attachments"}})
 	if !ok {
 		return
 	}
+	boardID := taskContext.BoardID
 	var request commentAttachmentRequest
 	if err := decodeJSON(r, &request); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -257,15 +302,22 @@ func (a *API) addTaskAttachment(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) deleteAttachment(w http.ResponseWriter, r *http.Request) {
-	user, _ := r.Context().Value(userKey).(auth.User)
+	user := currentUser(r)
 	attachmentID := r.PathValue("id")
-	attachment, role, ok := a.authorizeAttachment(r.Context(), w, user.ID, attachmentID, "member")
+	attachment, ok := a.authorizeAttachmentAction(r.Context(), w, user, attachmentID, permissions.ActionTaskView)
 	if !ok {
 		return
 	}
-	if attachment.UploadedBy != user.ID && role != "admin" {
-		writeError(w, http.StatusForbidden, "only the uploader or a board admin can delete this attachment")
-		return
+	// Uploader may delete their own file. Otherwise only ADMIN/PROJECT_MANAGER
+	// members of the board may moderate attachments.
+	if attachment.UploadedBy != user.ID {
+		if user.Role != permissions.RoleAdmin && user.Role != permissions.RoleProjectManager {
+			writeError(w, http.StatusForbidden, "only the uploader or a board manager can delete this attachment")
+			return
+		}
+		if !a.authorizeBoardAction(r.Context(), w, user, attachment.BoardID, permissions.ActionBoardUpdate, permissions.Resource{}) {
+			return
+		}
 	}
 	if err := a.store.DeleteAttachment(r.Context(), attachmentID, user.ID, user.Email); err != nil {
 		if errors.Is(err, store.ErrNotFound) {

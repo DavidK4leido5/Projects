@@ -1,10 +1,10 @@
-import type { ReactNode } from "react";
-import { ChevronDown, Pencil, Share2, Trash2 } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { ChevronDown, Pencil, Share2, Trash2, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AvatarGroup } from "@/components/shared/avatar-group";
 import { TintedIconTile } from "@/components/shared/tinted-icon-tile";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { BoardMembersButton } from "@/components/members/board-members-button";
+import { BoardMembersDialog } from "@/components/members";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -31,6 +31,10 @@ interface BoardHeaderProps {
   onShare: () => void;
   /** INTEGRATION: filter presets; replace with persisted user views when available. */
   onViewPreset?: (preset: ViewPreset) => void;
+  /** Board settings and destructive actions. */
+  canManageBoard: boolean;
+  /** Board member management contains write controls. */
+  canManageMembers: boolean;
   actions?: ReactNode;
 }
 
@@ -41,8 +45,11 @@ export function BoardHeader({
   onBoardAction,
   onShare,
   onViewPreset,
+  canManageBoard,
+  canManageMembers,
   actions,
 }: BoardHeaderProps) {
+  const [membersOpen, setMembersOpen] = useState(false);
   const Icon = getBoardIcon(board.icon);
   const taskTotal = getBoardTaskTotal(board);
   const kindLabel = board.kind.charAt(0).toUpperCase() + board.kind.slice(1);
@@ -53,35 +60,41 @@ export function BoardHeader({
         <TintedIconTile icon={Icon} tint={board.tint} size="lg" />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-0.5">
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                className="group flex min-w-0 items-center gap-1 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
-                aria-label="Board options"
-              >
-                <h1 className="truncate text-xl leading-tight font-semibold tracking-tight">
-                  {board.name}
-                </h1>
-                <ChevronDown
-                  className="size-4 shrink-0 text-muted-foreground transition-transform group-data-popup-open:rotate-180"
-                  aria-hidden="true"
-                />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="w-48">
-                <DropdownMenuItem onClick={() => onBoardAction("rename")}>
-                  <Pencil className="size-3.5" /> Rename board
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => onBoardAction("change-icon")}>
-                  Change icon
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => onBoardAction("duplicate")}>
-                  Duplicate board
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem variant="destructive" onClick={() => onBoardAction("archive")}>
-                  <Trash2 className="size-3.5" /> Archive board
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            {canManageBoard ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  className="group flex min-w-0 items-center gap-1 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+                  aria-label="Board options"
+                >
+                  <h1 className="truncate text-xl leading-tight font-semibold tracking-tight">
+                    {board.name}
+                  </h1>
+                  <ChevronDown
+                    className="size-4 shrink-0 text-muted-foreground transition-transform group-data-popup-open:rotate-180"
+                    aria-hidden="true"
+                  />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" className="w-48">
+                  <DropdownMenuItem onClick={() => onBoardAction("rename")}>
+                    <Pencil className="size-3.5" /> Rename board
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => onBoardAction("change-icon")}>
+                    Change icon
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => onBoardAction("duplicate")}>
+                    Duplicate board
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem variant="destructive" onClick={() => onBoardAction("archive")}>
+                    <Trash2 className="size-3.5" /> Archive board
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : (
+              <h1 className="truncate text-xl leading-tight font-semibold tracking-tight">
+                {board.name}
+              </h1>
+            )}
           </div>
           <p className="truncate text-[11px] text-muted-foreground">
             {kindLabel} board · {taskTotal} {taskTotal === 1 ? "task" : "tasks"} ·{" "}
@@ -90,12 +103,20 @@ export function BoardHeader({
           </p>
         </div>
         <AvatarGroup members={board.members} max={4} className="max-sm:hidden" />
-        <BoardMembersButton
-          boardId={board.id}
-          boardName={board.name}
-          currentRole={board.role ?? "member"}
-          canManage={board.role === "admin"}
-        />
+        {canManageMembers ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-7 gap-1 px-1.5 text-[11px] text-muted-foreground"
+            aria-label={`Manage board members for ${board.name}`}
+            aria-haspopup="dialog"
+            onClick={() => setMembersOpen(true)}
+          >
+            <Users className="size-3.5" aria-hidden="true" />
+            <span className="tabular-nums">{board.memberCount ?? board.members.length}</span>
+          </Button>
+        ) : null}
         <Button
           type="button"
           variant="ghost"
@@ -145,6 +166,13 @@ export function BoardHeader({
         </div>
         {actions}
       </div>
+      <BoardMembersDialog
+        boardId={board.id}
+        boardName={board.name}
+        open={membersOpen}
+        onOpenChange={setMembersOpen}
+        canManage={canManageMembers}
+      />
     </div>
   );
 }

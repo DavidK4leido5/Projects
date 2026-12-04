@@ -20,7 +20,7 @@ export function TaskAttachments({ task, boardId }: TaskAttachmentsProps) {
   const deleteAttachment = useDeleteAttachment();
 
   const canDelete = (attachment: Attachment) =>
-    attachment.uploadedBy === currentUser.id || currentUser.role === "admin";
+    attachment.uploadedBy === currentUser.id || currentUser.role === "ADMIN";
 
   async function handleUploaded(descriptors: AttachmentDescriptor[]) {
     try {

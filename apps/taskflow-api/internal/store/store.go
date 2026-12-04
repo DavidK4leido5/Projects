@@ -526,12 +526,12 @@ func (s *Store) CreateBoard(ctx context.Context, board model.Board) (model.Board
 		return model.Board{}, err
 	}
 	if _, err := tx.Exec(ctx, `
-		insert into taskflow.board_members (board_id, user_id, role) values ($1, $2, 'admin')
-		on conflict (board_id, user_id) do update set role = 'admin'
+		insert into taskflow.board_members (board_id, user_id) values ($1, $2)
+		on conflict (board_id, user_id) do nothing
 	`, created.ID, board.CreatedBy); err != nil {
 		return model.Board{}, err
 	}
-	created.Role = "admin"
+	created.Role = "ADMIN"
 	created.MemberCount = 1
 	return created, tx.Commit(ctx)
 }

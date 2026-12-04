@@ -79,7 +79,8 @@ export function mapWorkspace(payload: BootstrapPayload): WorkspaceData {
     email: payload.user.email,
     name: payload.user.name || memberName(payload.user.email),
     avatarUrl: payload.user.avatarUrl,
-    role: payload.user.role ?? "member",
+    role: payload.user.role ?? "USER",
+    isActive: payload.user.isActive ?? true,
   };
   const memberMap = new Map<string, Member>([[me.id, me]]);
   for (const member of payload.members ?? []) {
@@ -108,7 +109,7 @@ export function mapWorkspace(payload: BootstrapPayload): WorkspaceData {
           pinned: board.pinned,
           archived: board.archived,
           members: [me],
-          role: board.role ?? "admin",
+          role: board.role ?? payload.user.role ?? "USER",
           memberCount: board.memberCount ?? 1,
           updatedAt: board.updatedAt,
           createdBy: board.createdBy,

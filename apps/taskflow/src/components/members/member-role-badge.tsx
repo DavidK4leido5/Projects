@@ -1,35 +1,26 @@
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
-import type { BoardRole, WorkspaceRole } from "@/types/collab";
-
-type Role = BoardRole | WorkspaceRole;
-
-interface MemberRoleBadgeProps {
-  role: Role;
-  global?: boolean;
-  className?: string;
-}
+import type { Role } from "@/permissions/policy";
 
 const LABELS: Record<Role, string> = {
-  admin: "Admin",
-  member: "Member",
-  viewer: "Viewer",
+  ADMIN: "Admin",
+  PROJECT_MANAGER: "Project manager",
+  USER: "User",
 };
 
-export function MemberRoleBadge({ role, global = false, className }: MemberRoleBadgeProps) {
-  const label = global ? (role === "admin" ? "Workspace admin" : "Workspace member") : LABELS[role];
+const STYLES: Record<Role, string> = {
+  ADMIN: "border-transparent bg-foreground text-background",
+  PROJECT_MANAGER: "border-transparent bg-blue-500/10 text-blue-700 dark:text-blue-300",
+  USER: "border-border bg-background text-muted-foreground",
+};
 
+export function MemberRoleBadge({ role, className }: { role: Role; className?: string }) {
   return (
     <Badge
-      variant={role === "admin" ? "default" : "outline"}
-      className={cn(
-        "h-5 px-1.5 text-[10px] font-medium",
-        role === "admin" ? "bg-foreground text-background" : "bg-background text-muted-foreground",
-        role === "viewer" && "bg-muted/40",
-        className,
-      )}
+      variant="outline"
+      className={cn("h-5 px-1.5 text-[10px] font-medium", STYLES[role], className)}
     >
-      {label}
+      {LABELS[role]}
     </Badge>
   );
 }

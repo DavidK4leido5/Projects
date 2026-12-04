@@ -55,6 +55,10 @@ func main() {
 
 	queueClient := queue.New(pool)
 	storeClient := store.New(pool, queueClient)
+	if err := storeClient.EnsureInitialAdmin(ctx, cfg.InitialAdminEmail); err != nil {
+		logger.Error("ensure initial admin", "error", err)
+		os.Exit(1)
+	}
 	authenticator, err := auth.NewAuthenticator(cfg.JWTSecret, cfg.JWKSURL)
 	if err != nil {
 		logger.Error("configure auth", "error", err)

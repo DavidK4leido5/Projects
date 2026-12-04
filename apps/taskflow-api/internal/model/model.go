@@ -69,19 +69,41 @@ type Comment struct {
 }
 
 type Profile struct {
-	ID        string  `json:"id"`
-	Email     string  `json:"email"`
-	Name      string  `json:"name"`
-	AvatarURL *string `json:"avatarUrl"`
-	Role      string  `json:"role"`
+	ID        string    `json:"id"`
+	Email     string    `json:"email"`
+	Name      string    `json:"name"`
+	AvatarURL *string   `json:"avatarUrl"`
+	Role      string    `json:"role"`
+	IsActive  bool      `json:"isActive"`
+	CreatedAt time.Time `json:"createdAt"`
 }
 
 type BoardMember struct {
-	UserID    string  `json:"userId"`
-	Email     string  `json:"email"`
-	Name      string  `json:"name"`
-	AvatarURL *string `json:"avatarUrl,omitempty"`
-	Role      string  `json:"role"`
+	UserID    string    `json:"userId"`
+	Email     string    `json:"email"`
+	Name      string    `json:"name"`
+	AvatarURL *string   `json:"avatarUrl,omitempty"`
+	Role      string    `json:"role"`
+	IsActive  bool      `json:"isActive"`
+	AddedAt   time.Time `json:"addedAt"`
+}
+
+type UserRow struct {
+	Profile
+	BoardIDs   []string `json:"boardIds"`
+	BoardNames []string `json:"boardNames"`
+}
+
+type AuditEntry struct {
+	ID         string         `json:"id"`
+	ActorID    *string        `json:"actorId,omitempty"`
+	ActorName  string         `json:"actorName,omitempty"`
+	Action     string         `json:"action"`
+	TargetType string         `json:"targetType"`
+	TargetID   *string        `json:"targetId,omitempty"`
+	Before     map[string]any `json:"before"`
+	After      map[string]any `json:"after"`
+	CreatedAt  time.Time      `json:"createdAt"`
 }
 
 type CommentUser struct {

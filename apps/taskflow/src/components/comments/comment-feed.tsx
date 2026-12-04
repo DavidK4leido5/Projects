@@ -22,7 +22,8 @@ interface CommentFeedProps {
   taskId: string;
   thread: CommentThread;
   currentUser: Member;
-  isAdmin: boolean;
+  boardId: string;
+  assignableMembers: Member[];
   search: string;
   actions: CommentItemActions;
   pending: PendingCommentState[];
@@ -58,7 +59,8 @@ export function CommentFeed({
   taskId,
   thread,
   currentUser,
-  isAdmin,
+  boardId,
+  assignableMembers,
   search,
   actions,
   pending,
@@ -276,8 +278,8 @@ export function CommentFeed({
                         <FeedEntry
                           key={item.kind + "-" + item.id}
                           item={item}
-                          currentUser={currentUser}
-                          isAdmin={isAdmin}
+                          boardId={boardId}
+                          assignableMembers={assignableMembers}
                           unreadIds={unreadIds}
                           search={search}
                           actions={feedActions}
@@ -294,8 +296,8 @@ export function CommentFeed({
             <CommentItem
               key={entry.key}
               comment={entry.comment}
-              currentUser={currentUser}
-              isAdmin={isAdmin}
+              boardId={boardId}
+              assignableMembers={assignableMembers}
               search={search}
               actions={feedActions}
               pendingStatus={entry.status}
@@ -318,15 +320,15 @@ export function CommentFeed({
 
 function FeedEntry({
   item,
-  currentUser,
-  isAdmin,
+  boardId,
+  assignableMembers,
   unreadIds,
   search,
   actions,
 }: {
   item: CollabFeedItem;
-  currentUser: Member;
-  isAdmin: boolean;
+  boardId: string;
+  assignableMembers: Member[];
   unreadIds: Set<string>;
   search: string;
   actions: CommentItemActions;
@@ -340,8 +342,8 @@ function FeedEntry({
     <div>
       <CommentItem
         comment={comment}
-        currentUser={currentUser}
-        isAdmin={isAdmin}
+        boardId={boardId}
+        assignableMembers={assignableMembers}
         isUnread={unreadIds.has(comment.id)}
         search={search}
         actions={actions}
@@ -349,8 +351,8 @@ function FeedEntry({
       {comment.replies.length > 0 ? (
         <ThreadSummary
           replies={comment.replies}
-          currentUser={currentUser}
-          isAdmin={isAdmin}
+          boardId={boardId}
+          assignableMembers={assignableMembers}
           unreadIds={unreadIds}
           search={search}
           actions={actions}

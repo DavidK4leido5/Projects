@@ -54,3 +54,16 @@ message as sent, which is useful for local development.
 migration first, then set the secret environment variables in the Render
 dashboard. Render free spins down after inactivity; Supabase queues retain any
 work and the process drains it after waking.
+
+## RBAC
+
+- Global roles: `ADMIN`, `PROJECT_MANAGER`, `USER`.
+- Board access is membership-only after migration `202612050001_taskflow_rbac.sql`.
+- `INITIAL_ADMIN_EMAIL` promotes an existing Supabase Auth account to active ADMIN on startup.
+- Run the seed command explicitly when needed:
+
+```bash
+DATABASE_URL=... SEED_PASSWORD=... go run ./cmd/seed
+```
+
+The seed creates an admin, two project managers, three users, and three boards only when those accounts or boards do not already exist.

@@ -1,5 +1,5 @@
 import { arrayMove } from "@dnd-kit/sortable";
-import { Suspense } from "react";
+import { Suspense, useMemo } from "react";
 import { useParams, useRouter } from "@/lib/navigation";
 import { toast } from "sonner";
 import {
@@ -24,7 +24,9 @@ import { TaskPageError, TaskPageSkeleton } from "@/components/task/task-page-sta
 import { TaskTopBar } from "@/components/task/task-top-bar";
 import { getChecklistCount, getTaskProgress } from "@/lib/task-utils";
 import { useCommentsUiStore } from "@/stores/comments-ui-store";
-import { useBoardAccess } from "@/hooks/use-board-access";
+import { useBoardMembers } from "@/hooks/use-collab";
+import { usePermissions } from "@/hooks/use-permissions";
+import { ACTIONS } from "@/permissions/policy";
 import type { Member, Priority, Task, TaskLabel, TaskStatus } from "@/types/task";
 import type { Board } from "@/types/board";
 
@@ -80,13 +82,38 @@ function TaskDetail({
   const reorderChecklist = useReorderChecklist();
   const setTaskLabels = useSetTaskLabels();
   const setTaskAssignees = useSetTaskAssignees();
+  const permissions = usePermissions();
+  const boardMemberships = useBoardMembers(board.id);
+
+  const boardMembers = useMemo<Member[]>(() => {
+    return boardMemberships
+      .filter((member) => member.isActive !== false)
+      .map((member) => ({
+        id: member.userId,
+        name: member.name,
+        email: member.email,
+        avatarUrl: member.avatarUrl,
+      }));
+  }, [boardMemberships]);
+  const currentUser = workspace.currentUser;
+  const canUpdateField = (field: string) =>
+    permissions.can(ACTIONS.taskUpdate, { boardId: board.id, changedFields: [field] });
+  const canEditTitle = canUpdateField("title");
+  const canUpdateStatus = canUpdateField("status");
+  const canDeleteTask = permissions.can(ACTIONS.taskDelete, { boardId: board.id });
+  const canDuplicateTask = permissions.can(ACTIONS.taskCreate, { boardId: board.id });
+  const canAssignOthers = permissions.can(ACTIONS.taskAssignOthers, { boardId: board.id });
+  const canAssignSelf = permissions.can(ACTIONS.taskAssignSelf, {
+    boardId: board.id,
+    targetUserId: currentUser.id,
+  });
 
   const taskPending = updateTask.isPending || deleteTask.isPending;
   const actionPending = taskPending || createTask.isPending;
   const openComments = useCommentsUiStore((state) => state.open);
-  const access = useBoardAccess(board.id);
 
   function updateTitle(title: string) {
+    if (!canEditTitle) return;
     updateTask.mutate(
       { id: task.id, input: { title } },
       { onError: (error) => toast.error(errorMessage(error, "Could not save the title")) },
@@ -94,6 +121,7 @@ function TaskDetail({
   }
 
   function updateStatus(status: TaskStatus) {
+    if (!canUpdateStatus) return;
     updateTask.mutate(
       { id: task.id, input: { status } },
       { onError: (error) => toast.error(errorMessage(error, "Could not update status")) },
@@ -125,6 +153,8 @@ function TaskDetail({
   }
 
   function toggleAssignee(member: Member) {
+    const canChange = canAssignOthers || (canAssignSelf && member.id === currentUser.id);
+    if (!canChange) return;
     const assigned = task.assignees.some((assignee) => assignee.id === member.id);
     const userIds = assigned
       ? task.assignees
@@ -209,6 +239,7 @@ function TaskDetail({
   }
 
   function handleDuplicate() {
+    if (!canDuplicateTask) return;
     createTask.mutate(
       {
         boardId: board.id,
@@ -239,6 +270,7 @@ function TaskDetail({
   }
 
   function handleDelete() {
+    if (!canDeleteTask) return;
     deleteTask.mutate(task.id, {
       onSuccess: () => {
         toast.success("Task deleted");
@@ -272,74 +304,79 @@ function TaskDetail({
         onOpenComments={() => openComments(task.id)}
         commentCount={task.commentsCount}
         pending={actionPending}
-        readOnly={!access.canEdit}
+        canDuplicate={canDuplicateTask}
+        canDelete={canDeleteTask}
+        canUpdateStatus={canUpdateStatus}
       />
 
-      <fieldset disabled={!access.canEdit} className="contents">
-        <div className="flex-1 pt-4 pb-8 lg:pb-1">
-          <div className="mx-auto w-full max-w-[1120px]">
-            <TaskHero
-              task={task}
-              progress={progress}
-              completed={completed}
-              total={total}
-              onTitleChange={updateTitle}
-              onStatusChange={updateStatus}
-              pending={updateTask.isPending}
-            />
+      <div className="flex-1 pt-4 pb-8 lg:pb-1">
+        <div className="mx-auto w-full max-w-[1120px]">
+          <TaskHero
+            task={task}
+            progress={progress}
+            completed={completed}
+            total={total}
+            onTitleChange={updateTitle}
+            onStatusChange={updateStatus}
+            canEditTitle={canEditTitle}
+            pending={updateTask.isPending}
+          />
 
-            <div className="mt-5 grid grid-cols-1 gap-6 lg:mt-6 lg:grid-cols-[minmax(0,1fr)_280px] lg:items-start">
-              <div className="min-w-0">
-                <TaskChecklist
-                  items={task.checklist}
-                  onToggle={toggleChecklistItem}
-                  onAdd={addChecklistItems}
-                  onEdit={updateChecklistItemLabel}
-                  onDelete={deleteChecklistItemById}
-                  onReorder={reorderChecklistItems}
-                  onMove={moveChecklistItem}
-                />
-              </div>
-
-              <div className="lg:hidden">
-                <TaskMetadata
-                  variant="accordion"
-                  task={task}
-                  board={board}
-                  labels={workspace.labels}
-                  members={workspace.members}
-                  onToggleAssignee={toggleAssignee}
-                  onPriorityChange={updatePriority}
-                  onDueDateChange={updateDueDate}
-                  onToggleLabel={toggleLabel}
-                />
-              </div>
-
-              <div className="min-w-0 space-y-5 lg:col-start-1 lg:row-start-2 lg:space-y-6">
-                <TaskDescription description={task.description} onSave={updateDescription} />
-                <TaskAttachments task={task} boardId={board.id} />
-              </div>
-
-              <aside
-                className="hidden lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:block"
-                aria-label="Task details sidebar"
-              >
-                <TaskMetadata
-                  variant="sidebar"
-                  task={task}
-                  board={board}
-                  labels={workspace.labels}
-                  members={workspace.members}
-                  onToggleAssignee={toggleAssignee}
-                  onPriorityChange={updatePriority}
-                  onDueDateChange={updateDueDate}
-                  onToggleLabel={toggleLabel}
-                />
-              </aside>
+          <div className="mt-5 grid grid-cols-1 gap-6 lg:mt-6 lg:grid-cols-[minmax(0,1fr)_280px] lg:items-start">
+            <div className="min-w-0">
+              <TaskChecklist
+                items={task.checklist}
+                onToggle={toggleChecklistItem}
+                onAdd={addChecklistItems}
+                onEdit={updateChecklistItemLabel}
+                onDelete={deleteChecklistItemById}
+                onReorder={reorderChecklistItems}
+                onMove={moveChecklistItem}
+              />
             </div>
+
+            <div className="lg:hidden">
+              <TaskMetadata
+                variant="accordion"
+                task={task}
+                board={board}
+                labels={workspace.labels}
+                members={boardMembers}
+                currentUser={currentUser}
+                canAssignOthers={canAssignOthers}
+                onToggleAssignee={toggleAssignee}
+                onPriorityChange={updatePriority}
+                onDueDateChange={updateDueDate}
+                onToggleLabel={toggleLabel}
+              />
+            </div>
+
+            <div className="min-w-0 space-y-5 lg:col-start-1 lg:row-start-2 lg:space-y-6">
+              <TaskDescription description={task.description} onSave={updateDescription} />
+              <TaskAttachments task={task} boardId={board.id} />
+            </div>
+
+            <aside
+              className="hidden lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:block"
+              aria-label="Task details sidebar"
+            >
+              <TaskMetadata
+                variant="sidebar"
+                task={task}
+                board={board}
+                labels={workspace.labels}
+                members={boardMembers}
+                currentUser={currentUser}
+                canAssignOthers={canAssignOthers}
+                onToggleAssignee={toggleAssignee}
+                onPriorityChange={updatePriority}
+                onDueDateChange={updateDueDate}
+                onToggleLabel={toggleLabel}
+              />
+            </aside>
           </div>
         </div>
-      </fieldset>
+      </div>
 
       <TaskMobileBar onAdd={addChecklistItems} />
     </div>

@@ -187,8 +187,8 @@ interface MobileBoardProps {
   activeStatus: TaskStatus;
   onActiveStatusChange: (status: TaskStatus) => void;
   onActions: (task: Task) => void;
-  /** INTEGRATION: opens the create-task modal for the given column. */
-  onNewTask: (status: TaskStatus) => void;
+  /** Opens the create-task modal. Omit when the user cannot create tasks. */
+  onNewTask?: (status: TaskStatus) => void;
   className?: string;
 }
 
@@ -269,7 +269,7 @@ export function MobileBoard({
                   statusTasks.map((task) => (
                     <TaskCard key={task.id} task={task} boardId={boardId} onActions={onActions} />
                   ))
-                ) : (
+                ) : onNewTask ? (
                   <button
                     type="button"
                     onClick={() => onNewTask(status)}
@@ -278,6 +278,10 @@ export function MobileBoard({
                     <Plus className="size-4" aria-hidden="true" />
                     Add task
                   </button>
+                ) : (
+                  <p className="flex h-24 items-center justify-center rounded-lg border border-dashed border-border text-[11px] text-muted-foreground">
+                    No tasks
+                  </p>
                 )}
               </div>
             </section>

@@ -2,6 +2,8 @@ import { useMemo, useState, useTransition } from "react";
 import { LayoutGrid, LayoutList, Plus, SearchX } from "lucide-react";
 import { toast } from "sonner";
 import { useCreateBoard, useDeleteBoard, useUpdateBoard } from "@/hooks/use-workspace";
+import { usePermissions } from "@/hooks/use-permissions";
+import { ACTIONS } from "@/permissions/policy";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -36,7 +38,9 @@ export function BoardsPage({ boards, tasks, currentUser, openNewOnLoad }: Boards
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<BoardSort>("updated");
   const [view, setView] = useState<BoardView>("grid");
-  const [newBoardOpen, setNewBoardOpen] = useState(openNewOnLoad);
+  const { can, isUser } = usePermissions();
+  const canCreateBoard = can(ACTIONS.boardCreate);
+  const [newBoardOpen, setNewBoardOpen] = useState(openNewOnLoad && canCreateBoard);
   const [isTransitioning, startTransition] = useTransition();
 
   const createBoard = useCreateBoard();
@@ -184,7 +188,7 @@ export function BoardsPage({ boards, tasks, currentUser, openNewOnLoad }: Boards
     }
   }
 
-  const newBoardButton = (
+  const newBoardButton = canCreateBoard ? (
     <Button
       type="button"
       onClick={() => setNewBoardOpen(true)}
@@ -194,7 +198,7 @@ export function BoardsPage({ boards, tasks, currentUser, openNewOnLoad }: Boards
       <Plus className="size-3.5" aria-hidden="true" />
       New board
     </Button>
-  );
+  ) : null;
 
   return (
     <div className="mx-auto w-full max-w-[1320px] pb-8">
@@ -256,10 +260,14 @@ export function BoardsPage({ boards, tasks, currentUser, openNewOnLoad }: Boards
           {hasNoBoards ? (
             <EmptyState
               icon={LayoutGrid}
-              title="No boards yet"
-              description="Boards keep related tasks, owners, and progress in one place. Create the first one to get started."
-              actionLabel="Create a board"
-              onAction={() => setNewBoardOpen(true)}
+              title={isUser ? "No boards assigned" : "No boards yet"}
+              description={
+                isUser
+                  ? "You haven't been added to any boards yet. Contact your project manager or admin."
+                  : "Boards keep related tasks, owners, and progress in one place. Create the first one to get started."
+              }
+              actionLabel={canCreateBoard ? "Create a board" : undefined}
+              onAction={canCreateBoard ? () => setNewBoardOpen(true) : undefined}
             />
           ) : showNoResults ? (
             <EmptyState
@@ -280,13 +288,14 @@ export function BoardsPage({ boards, tasks, currentUser, openNewOnLoad }: Boards
                   key={board.id}
                   board={board}
                   pending={pendingBoardId === board.id}
+                  canManage={can(ACTIONS.boardUpdate, { boardId: board.id })}
                   onPinToggle={handlePinToggle}
                   onRename={handleRename}
                   onToggleArchive={handleToggleArchive}
                   onDelete={handleDelete}
                 />
               ))}
-              {filter === "archived" ? null : (
+              {filter === "archived" || !canCreateBoard ? null : (
                 <CreateBoardCard onClick={() => setNewBoardOpen(true)} />
               )}
             </div>
@@ -299,13 +308,14 @@ export function BoardsPage({ boards, tasks, currentUser, openNewOnLoad }: Boards
                     board={board}
                     pending={pendingBoardId === board.id}
                     className={cn(index > 0 && "border-t border-border/60")}
+                    canManage={can(ACTIONS.boardUpdate, { boardId: board.id })}
                     onPinToggle={handlePinToggle}
                     onToggleArchive={handleToggleArchive}
                     onDelete={handleDelete}
                   />
                 ))}
               </div>
-              {filter === "archived" ? null : (
+              {filter === "archived" || !canCreateBoard ? null : (
                 <CreateBoardCard variant="list" onClick={() => setNewBoardOpen(true)} />
               )}
             </>
@@ -313,13 +323,15 @@ export function BoardsPage({ boards, tasks, currentUser, openNewOnLoad }: Boards
         </section>
       </div>
 
-      <NewBoardForm
-        open={newBoardOpen}
-        onOpenChange={setNewBoardOpen}
-        currentUser={currentUser}
-        pending={createBoard.isPending}
-        onCreateBoard={handleCreateBoard}
-      />
+      {canCreateBoard ? (
+        <NewBoardForm
+          open={newBoardOpen}
+          onOpenChange={setNewBoardOpen}
+          currentUser={currentUser}
+          pending={createBoard.isPending}
+          onCreateBoard={handleCreateBoard}
+        />
+      ) : null}
     </div>
   );
 }

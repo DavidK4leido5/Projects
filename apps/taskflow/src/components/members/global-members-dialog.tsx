@@ -1,6 +1,5 @@
 import { Suspense, useMemo, useState } from "react";
-import { useUpdateWorkspaceMember } from "@/hooks/use-collab";
-import { Loader2, Search, ShieldCheck } from "lucide-react";
+import { Loader2, Power, Search, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
 import {
@@ -18,17 +17,20 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Button } from "@/components/ui/button";
 import { useWorkspaceMembers } from "@/hooks/use-collab";
+import { usePermissions } from "@/hooks/use-permissions";
+import { useUpdateUser } from "@/hooks/use-users";
 import { useWorkspace } from "@/hooks/use-workspace";
-import type { Profile, WorkspaceRole } from "@/types/collab";
+import { ROLES, type Role } from "@/permissions/policy";
+import type { Profile } from "@/types/collab";
 import { MemberAvatar } from "./member-avatar";
 import { MemberRoleBadge } from "./member-role-badge";
 
-const WORKSPACE_ROLES: WorkspaceRole[] = ["admin", "member"];
-
-const ROLE_LABEL: Record<WorkspaceRole, string> = {
-  admin: "Admin",
-  member: "Member",
+const ROLE_LABEL: Record<Role, string> = {
+  ADMIN: "Admin",
+  PROJECT_MANAGER: "Project manager",
+  USER: "User",
 };
 
 interface GlobalMembersDialogProps {
@@ -45,18 +47,29 @@ function WorkspaceMemberRow({
   isCurrentUser: boolean;
   isLastAdmin: boolean;
 }) {
-  const updateMember = useUpdateWorkspaceMember();
-  const locked = isLastAdmin;
-  const lockReason = "A workspace must have at least one admin.";
+  const updateUser = useUpdateUser();
+  const protectedAdmin = member.role === "ADMIN" && isLastAdmin;
+  const lockReason = "A workspace must have at least one active admin.";
 
-  function handleRoleChange(role: WorkspaceRole) {
-    if (role === member.role) return;
-    updateMember.mutate(
-      { userId: member.id, role },
+  function handleRoleChange(role: Role) {
+    if (role === member.role || isCurrentUser) return;
+    updateUser.mutate(
+      { userId: member.id, input: { role } },
       {
-        onSuccess: () => toast.success("Workspace role updated"),
+        onSuccess: () => toast.success("User role updated"),
         onError: (error) =>
           toast.error(error instanceof Error ? error.message : "Could not update the role"),
+      },
+    );
+  }
+
+  function toggleActive() {
+    updateUser.mutate(
+      { userId: member.id, input: { isActive: !member.isActive } },
+      {
+        onSuccess: () => toast.success(member.isActive ? "User deactivated" : "User reactivated"),
+        onError: (error) =>
+          toast.error(error instanceof Error ? error.message : "Could not update the user"),
       },
     );
   }
@@ -70,42 +83,68 @@ function WorkspaceMemberRow({
           {isCurrentUser ? (
             <span className="shrink-0 text-[10px] text-muted-foreground">You</span>
           ) : null}
-          <MemberRoleBadge role={member.role} global className="hidden shrink-0 sm:inline-flex" />
+          {!member.isActive ? (
+            <span className="shrink-0 text-[10px] text-muted-foreground">Inactive</span>
+          ) : null}
+          <MemberRoleBadge role={member.role} className="hidden shrink-0 sm:inline-flex" />
         </div>
         <p className="truncate text-[11px] text-muted-foreground">{member.email}</p>
       </div>
+
       <Select
         value={member.role}
-        onValueChange={(value) => handleRoleChange(value as WorkspaceRole)}
-        disabled={updateMember.isPending || locked}
+        onValueChange={(value) => handleRoleChange(value as Role)}
+        disabled={updateUser.isPending || protectedAdmin || isCurrentUser}
       >
         <SelectTrigger
           size="sm"
-          className="h-7 w-[104px] shrink-0 bg-background"
+          className="h-7 w-[132px] shrink-0 bg-background"
           aria-label={"Workspace role for " + member.name}
-          title={locked ? lockReason : undefined}
+          title={protectedAdmin ? lockReason : undefined}
         >
-          {updateMember.isPending ? <Loader2 className="size-3 animate-spin" /> : null}
-          <SelectValue>{(value) => ROLE_LABEL[value as WorkspaceRole]}</SelectValue>
+          {updateUser.isPending ? <Loader2 className="size-3 animate-spin" /> : null}
+          <SelectValue>{(value) => ROLE_LABEL[value as Role]}</SelectValue>
         </SelectTrigger>
         <SelectContent>
-          {WORKSPACE_ROLES.map((role) => (
+          {ROLES.map((role) => (
             <SelectItem key={role} value={role}>
               {ROLE_LABEL[role]}
             </SelectItem>
           ))}
         </SelectContent>
       </Select>
+
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-xs"
+        className="shrink-0 text-muted-foreground"
+        aria-label={member.isActive ? "Deactivate " + member.name : "Activate " + member.name}
+        title={
+          protectedAdmin
+            ? lockReason
+            : isCurrentUser
+              ? "You cannot deactivate yourself"
+              : member.isActive
+                ? "Deactivate user"
+                : "Reactivate user"
+        }
+        disabled={updateUser.isPending || protectedAdmin || isCurrentUser}
+        onClick={toggleActive}
+      >
+        {updateUser.isPending ? <Loader2 className="animate-spin" /> : <Power />}
+      </Button>
     </li>
   );
 }
 
 function WorkspaceMembersBody() {
   const { currentUser } = useWorkspace();
+  const { isAdmin } = usePermissions();
   const members = useWorkspaceMembers();
   const [search, setSearch] = useState("");
 
-  const adminCount = members.filter((member) => member.role === "admin").length;
+  const adminCount = members.filter((member) => member.role === "ADMIN" && member.isActive).length;
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
     if (!query) return members;
@@ -115,7 +154,7 @@ function WorkspaceMembersBody() {
     );
   }, [members, search]);
 
-  if (currentUser.role !== "admin") {
+  if (!isAdmin) {
     return (
       <div className="p-6 text-center">
         <ShieldCheck className="mx-auto mb-2 size-5 text-muted-foreground" aria-hidden="true" />
@@ -166,7 +205,7 @@ function WorkspaceMembersBody() {
               key={member.id}
               member={member}
               isCurrentUser={member.id === currentUser.id}
-              isLastAdmin={member.role === "admin" && adminCount === 1}
+              isLastAdmin={member.role === "ADMIN" && adminCount === 1}
             />
           ))}
         </ul>
@@ -174,7 +213,7 @@ function WorkspaceMembersBody() {
 
       <p className="flex items-start gap-1.5 border-t border-border/70 pt-3 text-[10px] leading-relaxed text-muted-foreground">
         <ShieldCheck className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
-        Workspace role changes apply immediately. A workspace always keeps at least one admin.
+        Role changes apply immediately. A workspace always keeps at least one active admin.
       </p>
     </div>
   );
@@ -190,7 +229,7 @@ function GlobalMembersSkeleton() {
             <Skeleton className="h-3 w-32" />
             <Skeleton className="h-2.5 w-48" />
           </div>
-          <Skeleton className="h-7 w-[104px]" />
+          <Skeleton className="h-7 w-[132px]" />
         </div>
       ))}
     </div>
@@ -200,7 +239,7 @@ function GlobalMembersSkeleton() {
 export function GlobalMembersDialog({ open, onOpenChange }: GlobalMembersDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[min(88dvh,640px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[520px]">
+      <DialogContent className="flex max-h-[min(88dvh,640px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[540px]">
         <DialogHeader className="shrink-0 border-b border-border/70 px-5 py-4">
           <DialogTitle className="text-[15px] font-semibold tracking-tight">
             Workspace members

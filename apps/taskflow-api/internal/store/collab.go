@@ -464,9 +464,12 @@ func boardUserExists(ctx context.Context, tx pgx.Tx, boardID, userID string) (bo
 	var exists bool
 	err := tx.QueryRow(ctx, `
 		select exists (
-			select 1 from taskflow.board_members where board_id = $1 and user_id = $2
+			select 1 from taskflow.board_members bm
+			join taskflow.workspace_members wm on wm.user_id = bm.user_id
+			where bm.board_id = $1 and bm.user_id = $2 and wm.is_active
 		) or exists (
-			select 1 from taskflow.workspace_members where user_id = $2 and role = 'admin'
+			select 1 from taskflow.workspace_members
+			where user_id = $2 and is_active and role = 'ADMIN'
 		)
 	`, boardID, userID).Scan(&exists)
 	return exists, err
@@ -535,18 +538,19 @@ func allowedMime(mimeType string, size int64) bool {
 	return allowed[mimeType] && size <= 25*1024*1024
 }
 
-func (s *Store) UpdateThreadComment(ctx context.Context, id, actorID, role string, input UpdateCommentInput) error {
+func (s *Store) UpdateThreadComment(ctx context.Context, id, actorID string, input UpdateCommentInput) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
 
-	var authorID, taskID string
+	var taskID string
 	err = tx.QueryRow(ctx, `
-		select author_id::text, task_id::text from taskflow.comments
+		select task_id::text from taskflow.comments
 		where id = $1 and deleted_at is null for update
-	`, id).Scan(&authorID, &taskID)
+	`, id).Scan(&taskID)
+	_ = taskID
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
@@ -558,9 +562,6 @@ func (s *Store) UpdateThreadComment(ctx context.Context, id, actorID, role strin
 		if input.BodyHTML == nil || input.PlainText == nil {
 			return ErrInvalidComment
 		}
-		if authorID != actorID {
-			return ErrForbidden
-		}
 		if _, err := tx.Exec(ctx, `
 			update taskflow.comments
 			set body = $2, body_html = $3, plain_text = $2, edited_at = now(), updated_at = now()
@@ -570,11 +571,6 @@ func (s *Store) UpdateThreadComment(ctx context.Context, id, actorID, role strin
 		}
 	}
 
-	if input.Resolved != nil || input.Pinned != nil || input.AssigneeSet {
-		if role != "admin" {
-			return ErrForbidden
-		}
-	}
 	if input.Resolved != nil {
 		if *input.Resolved {
 			if _, err := tx.Exec(ctx, `
@@ -613,26 +609,24 @@ func (s *Store) UpdateThreadComment(ctx context.Context, id, actorID, role strin
 	return tx.Commit(ctx)
 }
 
-func (s *Store) DeleteThreadComment(ctx context.Context, id, actorID, role string) error {
+func (s *Store) DeleteThreadComment(ctx context.Context, id, actorID string) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
 
-	var authorID string
+	var existingID string
 	err = tx.QueryRow(ctx, `
-		select author_id::text from taskflow.comments
+		select id::text from taskflow.comments
 		where id = $1 and deleted_at is null for update
-	`, id).Scan(&authorID)
+	`, id).Scan(&existingID)
+	_ = existingID
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
 	if err != nil {
 		return err
-	}
-	if authorID != actorID && role != "admin" {
-		return ErrForbidden
 	}
 	if _, err := tx.Exec(ctx, `
 		update taskflow.comments

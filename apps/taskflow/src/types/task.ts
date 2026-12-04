@@ -1,3 +1,5 @@
+import type { Role } from "@/permissions/policy";
+
 export const TASK_STATUSES = ["backlog", "todo", "in_progress", "in_review", "done"] as const;
 
 export type TaskStatus = (typeof TASK_STATUSES)[number];
@@ -16,7 +18,7 @@ export interface Member {
   name: string;
   email?: string;
   avatarUrl?: string;
-  role?: "admin" | "member";
+  role?: Role;
 }
 
 export interface TaskLabel {

@@ -16,9 +16,9 @@ import {
   markTaskRead,
   removeBoardMember,
   unwatchTask,
-  updateBoardMember,
   updateComment,
   updateWorkspaceMember,
+  setUserBoards,
   uploadAttachmentFile,
   watchTask,
   type AddBoardMemberInput,
@@ -28,7 +28,6 @@ import {
 import type {
   Attachment,
   BoardMembership,
-  BoardRole,
   CommentThread,
   CreateCommentInput,
   Profile,
@@ -301,27 +300,6 @@ export function useAddBoardMember() {
   });
 }
 
-export function useUpdateBoardMember() {
-  const session = useRequiredSession();
-  const invalidate = useBoardMemberInvalidator();
-
-  return useMutation({
-    mutationFn: async ({
-      boardId,
-      userId,
-      role,
-    }: {
-      boardId: string;
-      userId: string;
-      role: BoardRole;
-    }): Promise<BoardMembership> => {
-      setAuthSession(session);
-      return updateBoardMember(boardId, userId, role);
-    },
-    onSuccess: (_member, variables) => invalidate(variables.boardId),
-  });
-}
-
 export function useRemoveBoardMember() {
   const session = useRequiredSession();
   const invalidate = useBoardMemberInvalidator();
@@ -339,8 +317,26 @@ function useWorkspaceMemberInvalidator() {
   const client = useQueryClient();
   return useCallback(() => {
     void client.invalidateQueries({ queryKey: ["workspace-members"] });
+    void client.invalidateQueries({ queryKey: ["users"] });
     void client.invalidateQueries({ queryKey: workspaceKey });
   }, [client]);
+}
+
+export function useSetUserBoards() {
+  const session = useRequiredSession();
+  const client = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({ userId, boardIds }: { userId: string; boardIds: string[] }) => {
+      setAuthSession(session);
+      return setUserBoards(userId, boardIds);
+    },
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["users"] });
+      void client.invalidateQueries({ queryKey: ["workspace-members"] });
+      void client.invalidateQueries({ queryKey: workspaceKey });
+    },
+  });
 }
 
 export function useUpdateWorkspaceMember() {

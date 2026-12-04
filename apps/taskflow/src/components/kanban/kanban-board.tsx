@@ -30,7 +30,8 @@ interface KanbanBoardProps {
   onQuickAdd: (status: TaskStatus, title: string) => void;
   onActions: (task: Task) => void;
   onSort: (sort: "priority" | "due") => void;
-  readOnly?: boolean;
+  /** Quick-add is a task:create action. Dragging remains enabled for all members. */
+  canQuickAdd?: boolean;
 }
 
 function statusFromOver(over: Over | null): TaskStatus | null {
@@ -46,7 +47,7 @@ export function KanbanBoard({
   onQuickAdd,
   onActions,
   onSort,
-  readOnly = false,
+  canQuickAdd = true,
 }: KanbanBoardProps) {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [overStatus, setOverStatus] = useState<TaskStatus | null>(null);
@@ -84,7 +85,6 @@ export function KanbanBoard({
   };
 
   function handleDragStart(event: DragStartEvent) {
-    if (readOnly) return;
     setActiveId(String(event.active.id));
     setOverStatus(null);
   }
@@ -116,7 +116,7 @@ export function KanbanBoard({
 
   return (
     <DndContext
-      sensors={readOnly ? [] : sensors}
+      sensors={sensors}
       collisionDetection={closestCorners}
       accessibility={{ announcements }}
       onDragStart={handleDragStart}
@@ -139,7 +139,7 @@ export function KanbanBoard({
             onActions={onActions}
             onQuickAdd={onQuickAdd}
             onSort={onSort}
-            readOnly={readOnly}
+            canQuickAdd={canQuickAdd}
           />
         ))}
       </div>

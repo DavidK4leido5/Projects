@@ -1,15 +1,16 @@
 import { apiRequest } from "@/lib/api";
 import { supabase } from "@/lib/supabase";
 import type {
+  AdminUser,
   Attachment,
   BoardMembership,
-  BoardRole,
   CommentThread,
   CreateCommentInput,
   Profile,
   TaskComment,
   UpdateCommentInput,
 } from "@/types/collab";
+import type { Role } from "@/permissions/policy";
 
 export const ATTACHMENT_BUCKET = "taskflow-attachments";
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -59,7 +60,18 @@ export interface AttachmentUploadContext {
 
 export interface AddBoardMemberInput {
   userId: string;
-  role: BoardRole;
+}
+
+export interface CreateUserInput {
+  email: string;
+  name: string;
+  password: string;
+  role: Role;
+}
+
+export interface UpdateUserInput {
+  role?: Role;
+  isActive?: boolean;
 }
 
 function taskPath(taskId: string): string {
@@ -246,18 +258,6 @@ export async function addBoardMember(
   return result.member;
 }
 
-export async function updateBoardMember(
-  boardId: string,
-  userId: string,
-  role: BoardRole,
-): Promise<BoardMembership> {
-  const result = await apiRequest<{ member: BoardMembership }>(
-    "/api/boards/" + encodeURIComponent(boardId) + "/members/" + encodeURIComponent(userId),
-    { method: "PATCH", body: { role } },
-  );
-  return result.member;
-}
-
 export async function removeBoardMember(boardId: string, userId: string): Promise<void> {
   await apiRequest<void>(
     "/api/boards/" + encodeURIComponent(boardId) + "/members/" + encodeURIComponent(userId),
@@ -274,9 +274,57 @@ export async function updateWorkspaceMember(
   userId: string,
   role: Profile["role"],
 ): Promise<Profile> {
-  const result = await apiRequest<{ member: Profile }>(
-    "/api/workspace/members/" + encodeURIComponent(userId),
-    { method: "PATCH", body: { role } },
-  );
-  return result.member;
+  const result = await apiRequest<{ user: Profile }>("/api/users/" + encodeURIComponent(userId), {
+    method: "PATCH",
+    body: { role },
+  });
+  return result.user;
+}
+
+type RawAdminUser = Omit<AdminUser, "boards"> & {
+  boards?: Array<{ id: string; name: string }>;
+  boardIds?: string[];
+  boardNames?: string[];
+};
+
+function normalizeAdminUser(user: RawAdminUser): AdminUser {
+  const boards =
+    user.boards ??
+    (user.boardIds ?? []).map((id, index) => ({
+      id,
+      name: user.boardNames?.[index] ?? id,
+    }));
+  return { ...user, boards };
+}
+
+export async function fetchUsers(): Promise<AdminUser[]> {
+  const result = await apiRequest<{ users: RawAdminUser[] }>("/api/users");
+  return result.users.map(normalizeAdminUser);
+}
+
+export async function createUser(input: CreateUserInput): Promise<AdminUser> {
+  const result = await apiRequest<{ user: RawAdminUser }>("/api/users", {
+    method: "POST",
+    body: input,
+  });
+  return normalizeAdminUser(result.user);
+}
+
+export async function updateUser(userId: string, input: UpdateUserInput): Promise<AdminUser> {
+  const result = await apiRequest<{ user: AdminUser }>("/api/users/" + encodeURIComponent(userId), {
+    method: "PATCH",
+    body: input,
+  });
+  return result.user;
+}
+
+export async function deleteUser(userId: string): Promise<void> {
+  await apiRequest<void>("/api/users/" + encodeURIComponent(userId), { method: "DELETE" });
+}
+
+export async function setUserBoards(userId: string, boardIds: string[]): Promise<void> {
+  await apiRequest<void>("/api/users/" + encodeURIComponent(userId) + "/boards", {
+    method: "PUT",
+    body: { boardIds },
+  });
 }

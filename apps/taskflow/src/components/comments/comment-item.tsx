@@ -19,15 +19,14 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-  canDeleteComment,
-  formatCommentTime,
-  formatFullTimestamp,
-  isEditable,
-  sanitizeHtml,
-} from "@/lib/collab-utils";
+import { formatCommentTime, formatFullTimestamp, sanitizeHtml } from "@/lib/collab-utils";
+import { usePermissions } from "@/hooks/use-permissions";
+import { ACTIONS } from "@/permissions/policy";
 import { cn } from "@/lib/utils";
 import type { TaskComment } from "@/types/collab";
 import type { Member } from "@/types/task";
@@ -39,13 +38,14 @@ export interface CommentItemActions {
   onDelete: (comment: TaskComment) => void;
   onResolve: (comment: TaskComment) => void;
   onPin: (comment: TaskComment) => void;
+  onAssign: (comment: TaskComment, assigneeId: string | null) => void;
   onMarkUnread: (comment: TaskComment) => void;
 }
 
 interface CommentItemProps {
   comment: TaskComment;
-  currentUser: Member;
-  isAdmin: boolean;
+  boardId: string;
+  assignableMembers: Member[];
   isUnread?: boolean;
   isReply?: boolean;
   search?: string;
@@ -127,8 +127,8 @@ function authorMember(comment: TaskComment): Member {
 
 export function CommentItem({
   comment,
-  currentUser,
-  isAdmin,
+  boardId,
+  assignableMembers,
   isUnread = false,
   isReply = false,
   search,
@@ -138,12 +138,17 @@ export function CommentItem({
   onDeletePending,
 }: CommentItemProps) {
   const [expanded, setExpanded] = useState(false);
+  const { can } = usePermissions();
   const author = authorMember(comment);
-  const own = comment.authorId === currentUser.id;
-  const canEdit = isEditable(comment, currentUser.id);
-  const canDelete = canDeleteComment(comment, currentUser.id, isAdmin);
-  const canResolve = isAdmin || own;
-  const canPin = isAdmin;
+  const resource = { boardId, isMember: true, commentAuthorId: comment.authorId };
+  const canEdit =
+    can(ACTIONS.commentUpdateAny, resource) || can(ACTIONS.commentUpdateOwn, resource);
+  const canDelete =
+    can(ACTIONS.commentDeleteAny, resource) || can(ACTIONS.commentDeleteOwn, resource);
+  const canResolve =
+    can(ACTIONS.commentResolveAny, resource) || can(ACTIONS.commentResolveOwn, resource);
+  const canPin = can(ACTIONS.commentPin, resource);
+  const canAssign = can(ACTIONS.commentAssign, resource);
   const isLong = comment.plainText.length > 900 || comment.plainText.split("\n").length > 8;
   const deleted = Boolean(comment.deletedAt);
   const bodyHtml = highlightHtml(comment.bodyHtml, search);
@@ -351,6 +356,30 @@ export function CommentItem({
                 <MoreHorizontal className="size-3.5" aria-hidden="true" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-40">
+                {canAssign ? (
+                  <DropdownMenuSub>
+                    <DropdownMenuSubTrigger>
+                      <UserCheck className="size-3.5" aria-hidden="true" />
+                      Assign
+                    </DropdownMenuSubTrigger>
+                    <DropdownMenuSubContent className="w-44">
+                      {comment.assignee ? (
+                        <DropdownMenuItem onClick={() => actions.onAssign(comment, null)}>
+                          Unassign
+                        </DropdownMenuItem>
+                      ) : null}
+                      {assignableMembers.map((member) => (
+                        <DropdownMenuItem
+                          key={member.id}
+                          disabled={comment.assignee?.id === member.id}
+                          onClick={() => actions.onAssign(comment, member.id)}
+                        >
+                          {member.name}
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuSubContent>
+                  </DropdownMenuSub>
+                ) : null}
                 {canPin ? (
                   <DropdownMenuItem onClick={() => actions.onPin(comment)}>
                     <Pin className="size-3.5" aria-hidden="true" />

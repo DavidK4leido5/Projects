@@ -29,6 +29,9 @@ interface TaskActionsDrawerProps {
   onUpdateTask: (taskId: string, changes: TaskChanges) => void;
   /** INTEGRATION: persist through the delete-task mutation. */
   onDeleteTask: (taskId: string) => void;
+  canDeleteTask?: boolean;
+  canAssignOthers?: boolean;
+  currentUserId: string;
 }
 
 export function TaskActionsDrawer({
@@ -38,6 +41,9 @@ export function TaskActionsDrawer({
   onOpenChange,
   onUpdateTask,
   onDeleteTask,
+  canDeleteTask = true,
+  canAssignOthers = true,
+  currentUserId,
 }: TaskActionsDrawerProps) {
   return (
     <Drawer open={open} onOpenChange={onOpenChange} showSwipeHandle>
@@ -112,60 +118,75 @@ export function TaskActionsDrawer({
                   Assign
                 </h3>
                 <div className="flex flex-wrap gap-1.5">
-                  {members.map((member) => {
-                    const active = task.assignees.some((assignee) => assignee.id === member.id);
-                    const nextIds = active
-                      ? task.assignees
-                          .filter((assignee) => assignee.id !== member.id)
-                          .map((assignee) => assignee.id)
-                      : [...task.assignees.map((assignee) => assignee.id), member.id];
-                    return (
-                      <button
-                        key={member.id}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => onUpdateTask(task.id, { assigneeIds: nextIds })}
-                        className={cn(
-                          "inline-flex h-7 items-center gap-1.5 rounded-full border py-0.5 pr-2.5 pl-1 text-[11px] font-medium transition-colors",
-                          active
-                            ? "border-foreground/20 bg-foreground text-background"
-                            : "border-border text-muted-foreground hover:text-foreground",
-                        )}
-                      >
-                        <Avatar size="sm" className="size-5">
-                          {member.avatarUrl ? (
-                            <AvatarImage src={member.avatarUrl} alt={member.name} />
-                          ) : null}
-                          <AvatarFallback
-                            className={cn(
-                              "bg-gradient-to-br text-[9px] font-semibold",
-                              getAvatarGradient(member.id),
-                            )}
-                          >
-                            {getInitials(member.name)}
-                          </AvatarFallback>
-                        </Avatar>
-                        {member.name.split(" ")[0]}
-                      </button>
-                    );
-                  })}
+                  {members
+                    .filter((member) => canAssignOthers || member.id === currentUserId)
+                    .map((member) => {
+                      const active = task.assignees.some((assignee) => assignee.id === member.id);
+                      const nextIds = canAssignOthers
+                        ? active
+                          ? task.assignees
+                              .filter((assignee) => assignee.id !== member.id)
+                              .map((assignee) => assignee.id)
+                          : [...task.assignees.map((assignee) => assignee.id), member.id]
+                        : active
+                          ? task.assignees
+                              .filter((assignee) => assignee.id !== currentUserId)
+                              .map((assignee) => assignee.id)
+                          : [...task.assignees.map((assignee) => assignee.id), currentUserId];
+                      return (
+                        <button
+                          key={member.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => onUpdateTask(task.id, { assigneeIds: nextIds })}
+                          className={cn(
+                            "inline-flex h-7 items-center gap-1.5 rounded-full border py-0.5 pr-2.5 pl-1 text-[11px] font-medium transition-colors",
+                            active
+                              ? "border-foreground/20 bg-foreground text-background"
+                              : "border-border text-muted-foreground hover:text-foreground",
+                          )}
+                        >
+                          <Avatar size="sm" className="size-5">
+                            {member.avatarUrl ? (
+                              <AvatarImage src={member.avatarUrl} alt={member.name} />
+                            ) : null}
+                            <AvatarFallback
+                              className={cn(
+                                "bg-gradient-to-br text-[9px] font-semibold",
+                                getAvatarGradient(member.id),
+                              )}
+                            >
+                              {getInitials(member.name)}
+                            </AvatarFallback>
+                          </Avatar>
+                          {member.name.split(" ")[0]}
+                        </button>
+                      );
+                    })}
                 </div>
+                {canAssignOthers ? null : (
+                  <p className="mt-2 text-[10px] text-muted-foreground">
+                    You can assign this task to yourself only.
+                  </p>
+                )}
               </section>
 
-              <section className="border-t border-border/60 py-3">
-                <Button
-                  type="button"
-                  variant="destructive"
-                  className="w-full"
-                  onClick={() => {
-                    onDeleteTask(task.id);
-                    onOpenChange(false);
-                  }}
-                >
-                  <Trash2 className="size-3.5" aria-hidden="true" />
-                  Delete task
-                </Button>
-              </section>
+              {canDeleteTask ? (
+                <section className="border-t border-border/60 py-3">
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    className="w-full"
+                    onClick={() => {
+                      onDeleteTask(task.id);
+                      onOpenChange(false);
+                    }}
+                  >
+                    <Trash2 className="size-3.5" aria-hidden="true" />
+                    Delete task
+                  </Button>
+                </section>
+              ) : null}
             </div>
           </>
         ) : null}
