@@ -74,14 +74,14 @@ All endpoints require a Supabase access token in the `Authorization` header.
 
 ## Data mode
 
-Local development uses the Go API (`VITE_API_URL`). The Vercel production project currently sets `VITE_DATA_MODE=supabase` so the UI reads and writes Supabase directly until the Render service is redeployed with the new API revision. Remove that env var to switch production back to the Go API.
+Local development and production both use the Go API at `VITE_API_URL`. There is no direct Supabase data mode in the deployed app.
 
 ## Data flow
 
 `AuthGate` owns the Supabase session. After sign-in, a Suspense boundary loads the workspace query through TanStack Query, then renders the routed app.
 
 - TanStack Query caches the workspace with a 30 second stale time and invalidates it after mutations and Realtime events.
-- Supabase Realtime subscribes to the `taskflow` tables and invalidates active queries when another session changes data.
+- Supabase Realtime subscribes to the `taskflow` tables and invalidates active queries when another session changes data, including changes written by the Go API.
 - Route pages and the desktop Kanban board are lazy loaded. Suspense skeletons and an ErrorBoundary cover query and render failures.
 - Fetching is done through `useSuspenseQuery`; there is no fetch inside `useEffect`.
 - Mutations use TanStack `useMutation`, with pending states disabling controls and invalidating the workspace on success.
