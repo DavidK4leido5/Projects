@@ -39,6 +39,9 @@ export function AuthScreen() {
         const { data, error: authError } = await supabase.auth.signUp({
           email: email.trim(),
           password,
+          options: {
+            emailRedirectTo: window.location.origin + "/auth/callback",
+          },
         });
         if (authError) throw authError;
         if (!data.session) setNotice("Account created. Confirm your email, then sign in.");

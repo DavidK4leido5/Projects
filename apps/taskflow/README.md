@@ -155,3 +155,14 @@ Global roles are `ADMIN`, `PROJECT_MANAGER`, and `USER`.
 Board access is membership only. The policy is in `src/permissions/policy.ts` and `PERMISSIONS.md`. Admin user management is at `/admin/users`.
 
 Seed accounts and QA steps are in `RBAC-QA.md`.
+
+## Email confirmation
+
+Supabase Auth email confirmation redirects to `/auth/callback` on the current app origin.
+
+Supabase project URL Configuration must use the production origin:
+
+- Site URL: `https://taskflow-peach-xi.vercel.app`
+- Redirect URLs: `https://taskflow-peach-xi.vercel.app/**`, `http://localhost:5173/**`
+
+The signup call passes `emailRedirectTo: window.location.origin + "/auth/callback"`. The callback route verifies the Supabase session, redirects to `/boards`, and shows an expired-link state when confirmation fails.

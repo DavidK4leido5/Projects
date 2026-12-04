@@ -2,6 +2,7 @@ import { lazy } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { AppShell } from "@/components/layout/app-shell";
 import { RequireAdmin } from "@/components/permissions";
+import { AuthCallback } from "@/components/auth/auth-callback";
 
 const BoardsRoute = lazy(() => import("@/pages/boards"));
 const BoardPage = lazy(() => import("@/pages/board"));
@@ -16,6 +17,7 @@ export default function App() {
     <Routes>
       <Route element={<AppShell />}>
         <Route path="/" element={<Navigate to="/boards" replace />} />
+        <Route path="/auth/callback" element={<AuthCallback />} />
         <Route path="/boards" element={<BoardsRoute />} />
         <Route path="/boards/:boardId" element={<BoardPage />} />
         <Route path="/boards/:boardId/tasks/:taskId" element={<TaskPage />} />

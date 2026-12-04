@@ -6,6 +6,7 @@ import { ErrorBoundary } from "@/components/error-boundary";
 import { WorkspaceSkeleton } from "@/components/loading/skeletons";
 import { RealtimeSync } from "@/components/providers/realtime-sync";
 import { AuthScreen } from "./auth-screen";
+import { AuthCallback } from "./auth-callback";
 import { SessionProvider } from "./session-context";
 
 function Splash() {
@@ -39,6 +40,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const session = useSession();
 
   if (session === undefined) return <Splash />;
+  if (!session && window.location.pathname === "/auth/callback") return <AuthCallback />;
   if (!session) return <AuthScreen />;
 
   return (
