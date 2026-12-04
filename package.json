@@ -19,7 +19,6 @@
     "spendwise": "pnpm --filter @repo/spendwise dev",
     "taskflow": "pnpm --filter @repo/taskflow dev",
     "taskflow:api": "pnpm --filter @repo/taskflow-api dev",
-    "zaga": "pnpm --filter @repo/zaga dev",
     "taskflow:up": "docker compose -f infra/taskflow/docker-compose.yml up --build",
     "taskflow:down": "docker compose -f infra/taskflow/docker-compose.yml down"
   },

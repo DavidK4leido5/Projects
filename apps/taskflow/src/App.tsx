@@ -1,85 +1,25 @@
-import type { Session, SupabaseClient } from "@supabase/supabase-js";
-import { Loader2 } from "lucide-react";
-import { useEffect, useState } from "react";
-import { AuthScreen } from "./components/AuthScreen";
-import { Brand } from "./components/Brand";
-import { Dashboard } from "./components/Dashboard";
-import { SetupScreen } from "./components/SetupScreen";
-import { supabase, supabaseConfigIssue } from "./lib/supabase";
+import { Navigate, Route, Routes } from "react-router-dom";
+import { AppShell } from "@/components/layout/app-shell";
+import BoardsRoute from "@/pages/boards";
+import BoardPage from "@/pages/board";
+import TaskPage from "@/pages/task";
+import InboxPage from "@/pages/inbox";
+import MyTasksPage from "@/pages/my-tasks";
+import ProfilePage from "@/pages/profile";
 
 export default function App() {
-  if (!supabase) {
-    return (
-      <SetupScreen
-        issue={supabaseConfigIssue ?? { missing: [], invalid: "Unknown configuration problem." }}
-      />
-    );
-  }
-
-  return <TaskflowApp client={supabase} />;
-}
-
-function TaskflowApp({ client }: { client: SupabaseClient }) {
-  const [session, setSession] = useState<Session | null>(null);
-  const [ready, setReady] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-
-    client.auth
-      .getSession()
-      .then(({ data }) => {
-        if (!active) {
-          return;
-        }
-
-        setSession(data.session);
-        setReady(true);
-      })
-      .catch(() => {
-        if (active) {
-          setReady(true);
-        }
-      });
-
-    const { data } = client.auth.onAuthStateChange((_event, nextSession) => {
-      setSession(nextSession);
-      setReady(true);
-    });
-
-    return () => {
-      active = false;
-      data.subscription.unsubscribe();
-    };
-  }, [client]);
-
-  async function handleSignOut() {
-    const { error } = await client.auth.signOut();
-
-    if (error) {
-      throw error;
-    }
-  }
-
-  if (!ready) {
-    return <Splash />;
-  }
-
-  if (!session) {
-    return <AuthScreen client={client} />;
-  }
-
-  return <Dashboard client={client} session={session} onSignOut={handleSignOut} />;
-}
-
-function Splash() {
   return (
-    <div className="splash" role="status" aria-live="polite">
-      <Brand subtitle={false} />
-      <span className="splash__loader">
-        <Loader2 className="spin" size={16} aria-hidden="true" />
-        Preparing your board…
-      </span>
-    </div>
+    <Routes>
+      <Route element={<AppShell />}>
+        <Route path="/" element={<Navigate to="/boards" replace />} />
+        <Route path="/boards" element={<BoardsRoute />} />
+        <Route path="/boards/:boardId" element={<BoardPage />} />
+        <Route path="/boards/:boardId/tasks/:taskId" element={<TaskPage />} />
+        <Route path="/my-tasks" element={<MyTasksPage />} />
+        <Route path="/inbox" element={<InboxPage />} />
+        <Route path="/profile" element={<ProfilePage />} />
+        <Route path="*" element={<Navigate to="/boards" replace />} />
+      </Route>
+    </Routes>
   );
 }

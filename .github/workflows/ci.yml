@@ -91,9 +91,6 @@ jobs:
       - name: Build Taskflow web
         run: pnpm --filter @repo/taskflow build
 
-      - name: Build Zaga UI
-        run: pnpm --filter @repo/zaga build
-
       - name: Build Dalorro
         run: pnpm --filter @repo/spendwise build
 
