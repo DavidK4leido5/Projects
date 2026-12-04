@@ -21,7 +21,7 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from "@/components/ui/drawer";
-import { currentUser, tasks } from "@/lib/mock-data";
+import { currentUser, tasks } from "@/lib/data-store";
 import { cn } from "@/lib/utils";
 import { isTaskDetailRoute } from "./breadcrumbs";
 

@@ -2,6 +2,7 @@ import { lazy, Suspense, useMemo, useState } from "react";
 import { useParams, useRouter } from "@/lib/navigation";
 import { LayoutGrid, SearchX } from "lucide-react";
 import { toast } from "sonner";
+import { taskflowApi } from "@/lib/api";
 import { BoardHeader } from "@/components/kanban/board-header";
 import { BoardSkeleton } from "@/components/kanban/board-skeleton";
 import { BoardToolbar } from "@/components/kanban/board-toolbar";
@@ -28,7 +29,8 @@ import {
   currentUser,
   labels as allLabels,
   members as allMembers,
-} from "@/lib/mock-data";
+  syncStore,
+} from "@/lib/data-store";
 import type { Task, TaskStatus } from "@/types/task";
 
 const KanbanBoard = lazy(() =>
@@ -108,28 +110,81 @@ export default function BoardPage() {
     };
   }
 
-  // INTEGRATION: replace with createTask server action + optimistic append/revalidate.
-  function handleCreateTask(values: NewTaskValues) {
-    setTasks((previous) => [...previous, buildTask(values)]);
+  async function handleCreateTask(values: NewTaskValues) {
+    try {
+      const { task: created } = await taskflowApi.createTask({
+        boardId,
+        title: values.title,
+        subtitle: values.subtitle,
+        description: values.description,
+        status: values.status,
+        priority: values.priority,
+        dueAt: values.dueDate ? values.dueDate + "T12:00:00.000Z" : null,
+      });
+
+      const checklist = [];
+      for (const item of values.checklist) {
+        const response = await taskflowApi.addChecklistItem(created.id, item.label);
+        checklist.push({
+          id: response.item.id,
+          label: response.item.label,
+          completed: response.item.completed,
+        });
+      }
+      if (values.labelIds.length > 0) {
+        await taskflowApi.setTaskLabels(created.id, values.labelIds);
+      }
+      if (values.assigneeIds.length > 0) {
+        await taskflowApi.setTaskAssignees(created.id, values.assigneeIds);
+      }
+
+      const task: Task = {
+        ...buildTask(values),
+        id: created.id,
+        createdAt: created.createdAt,
+        checklist,
+      };
+      setTasks((previous) => [...previous, task]);
+      toast.success("Task created");
+      void syncStore();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not create the task");
+    }
   }
 
-  // INTEGRATION: replace with createTask server action + optimistic append/revalidate.
-  function handleQuickAdd(status: TaskStatus, title: string) {
-    setTasks((previous) => [
-      ...previous,
-      buildTask({
+  async function handleQuickAdd(status: TaskStatus, title: string) {
+    try {
+      const { task: created } = await taskflowApi.createTask({
+        boardId,
         title,
         status,
         priority: "medium",
-        assigneeIds: [],
-        labelIds: [],
-        checklist: [],
-      }),
-    ]);
+      });
+      void syncStore();
+      setTasks((previous) => [
+        ...previous,
+        {
+          ...buildTask({
+            title,
+            status,
+            priority: "medium",
+            assigneeIds: [],
+            labelIds: [],
+            checklist: [],
+          }),
+          id: created.id,
+          createdAt: created.createdAt,
+        },
+      ]);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not add the task");
+    }
   }
 
-  // INTEGRATION: replace with moveTask server action; keep the optimistic array update.
   function handleMoveTask(taskId: string, status: TaskStatus, index: number) {
+    void taskflowApi
+      .updateTask(taskId, { status })
+      .catch(() => toast.error("Could not move the task"));
     setTasks((previous) => {
       const task = previous.find((item) => item.id === taskId);
       if (!task) return previous;
@@ -152,8 +207,22 @@ export default function BoardPage() {
     });
   }
 
-  // INTEGRATION: replace with updateTask server action; keep the optimistic patch.
   function handleUpdateTask(taskId: string, changes: TaskChanges) {
+    if (changes.status) {
+      void taskflowApi
+        .updateTask(taskId, { status: changes.status })
+        .catch(() => toast.error("Could not update the task"));
+    }
+    if (changes.priority) {
+      void taskflowApi
+        .updateTask(taskId, { priority: changes.priority })
+        .catch(() => toast.error("Could not update the task"));
+    }
+    if (changes.assigneeIds) {
+      void taskflowApi
+        .setTaskAssignees(taskId, changes.assigneeIds)
+        .catch(() => toast.error("Could not update assignees"));
+    }
     setTasks((previous) => {
       const task = previous.find((item) => item.id === taskId);
       if (!task) return previous;
@@ -171,24 +240,28 @@ export default function BoardPage() {
     });
   }
 
-  // INTEGRATION: replace with deleteTask server action; keep the optimistic removal.
   function handleDeleteTask(taskId: string) {
     setTasks((previous) => previous.filter((task) => task.id !== taskId));
-    toast.success("Task deleted");
+    void taskflowApi
+      .deleteTask(taskId)
+      .then(() => toast.success("Task deleted"))
+      .catch(() => toast.error("Could not delete the task"));
   }
 
-  // INTEGRATION: board settings (rename / icon / duplicate / archive) are UI-only here.
   function handleBoardAction(action: BoardMenuAction) {
-    const messages: Record<BoardMenuAction, string> = {
-      rename: "Rename board is not wired up yet",
-      "change-icon": "Change icon is not wired up yet",
-      duplicate: "Duplicate board is not wired up yet",
-      archive: "Archive board is not wired up yet",
-    };
-    toast.info(messages[action]);
+    if (action === "archive") {
+      void taskflowApi
+        .updateBoard(boardId, { archived: true })
+        .then(() => {
+          toast.success("Board archived");
+          router.push("/boards");
+        })
+        .catch(() => toast.error("Could not archive the board"));
+      return;
+    }
+    toast.info("That board setting is not wired up yet");
   }
 
-  // INTEGRATION: replace with the real invite dialog.
   async function handleShare() {
     try {
       await navigator.clipboard.writeText(window.location.href);

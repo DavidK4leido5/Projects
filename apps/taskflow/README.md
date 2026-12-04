@@ -1,8 +1,8 @@
 # Taskflow UI
 
-A props-driven multi-board Kanban UI built with Vite, React, React Router, TypeScript, Tailwind CSS, shadcn/ui, lucide-react, sonner, and dnd-kit.
+A multi-board Kanban app built with Vite, React, React Router, TypeScript, Tailwind CSS, shadcn/ui, lucide-react, sonner, and dnd-kit.
 
-This is the UI layer only. It runs on isolated mock data in `src/lib/mock-data.ts` and has no API, database, auth, or server actions. The existing Go API in `apps/taskflow-api` is not called by this frontend.
+The frontend is connected to the Go API in `apps/taskflow-api` and Supabase Auth. Boards, tasks, checklist items, labels, assignees, and comments are persisted through the API. There is no mock data in the running app.
 
 ## Routes
 
@@ -29,12 +29,20 @@ pnpm dlx shadcn@latest add sidebar breadcrumb command drawer dialog tabs popover
 
 ## Run
 
+Start the API and frontend in separate terminals:
+
 ```bash
-pnpm install
+pnpm --filter @repo/taskflow-api dev
 pnpm --filter @repo/taskflow dev
 ```
 
-Open `http://localhost:5173/boards`.
+Open `http://localhost:5173/boards` and sign in with a Supabase account. Local frontend env:
+
+```text
+VITE_SUPABASE_URL
+VITE_SUPABASE_ANON_KEY
+VITE_API_URL=http://localhost:8080
+```
 
 ## Data contract
 
@@ -46,18 +54,29 @@ type Priority = "low" | "medium" | "high" | "urgent";
 type BoardKind = "personal" | "team" | "project";
 ```
 
-Task progress is derived from the checklist with `getTaskProgress()`. It is never stored on the task. Boards receive counts and progress from the data layer, but the mock data computes both from its tasks so the UI stays honest.
+Task progress is derived from checklist completion with `getTaskProgress()`. It is never stored on the task. Board counts and progress are computed from the board's tasks.
 
-## Connecting real data
+## API contract
 
-Every interactive surface is presentational and receives data through props. Mutations are callback props marked with `// INTEGRATION:` in the source.
+| Endpoint                                 | Purpose                                                 |
+| ---------------------------------------- | ------------------------------------------------------- |
+| `GET /api/bootstrap`                     | Boards, tasks, labels, and the current user in one read |
+| `POST/PATCH/DELETE /api/boards`          | Board create, update, pin, archive, delete              |
+| `POST/PATCH/DELETE /api/tasks`           | Task create, update, move, delete                       |
+| `PATCH /api/tasks/{id}/labels`           | Replace a task's labels                                 |
+| `PATCH /api/tasks/{id}/assignees`        | Replace a task's assignees                              |
+| `POST /api/tasks/{id}/checklist`         | Add a checklist item                                    |
+| `PATCH/DELETE /api/checklist/{id}`       | Toggle, rename, or delete a checklist item              |
+| `POST /api/tasks/{id}/checklist/reorder` | Persist checklist order                                 |
+| `GET/POST /api/tasks/{id}/comments`      | Task comment thread                                     |
 
-The pages currently keep local mock state so the UI is runnable standalone. To connect the real layer:
+All endpoints require a Supabase access token in the `Authorization` header.
 
-1. Replace imports from `@/lib/mock-data` with the application data layer.
-2. Pass the real `Board`, `Task`, `Member`, and label data into the page views.
-3. Wire the callback props to the existing mutations. The UI never fetches or writes data itself.
-4. Keep task progress derived from checklist completion. The progress ring, card bars, status stepper, and board progress should all read from the same derived value.
+## Data flow
+
+`AuthGate` owns the Supabase session. After sign-in, it loads `/api/bootstrap` into the live data store, then renders the routed app. Page mutations call the API and keep optimistic local state.
+
+Task progress stays derived from checklist completion. The progress ring, card bars, status stepper, and board progress all read from the same derived value.
 
 The main integration points:
 

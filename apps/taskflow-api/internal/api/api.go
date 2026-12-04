@@ -33,10 +33,25 @@ func (a *API) Router() http.Handler {
 	mux.HandleFunc("GET /healthz", a.health)
 	mux.HandleFunc("GET /readyz", a.health)
 	mux.Handle("GET /api/me", a.requireUser(http.HandlerFunc(a.me)))
+	mux.Handle("GET /api/bootstrap", a.requireUser(http.HandlerFunc(a.bootstrap)))
+	mux.Handle("GET /api/boards", a.requireUser(http.HandlerFunc(a.listBoards)))
+	mux.Handle("POST /api/boards", a.requireUser(http.HandlerFunc(a.createBoard)))
+	mux.Handle("PATCH /api/boards/{id}", a.requireUser(http.HandlerFunc(a.patchBoard)))
+	mux.Handle("DELETE /api/boards/{id}", a.requireUser(http.HandlerFunc(a.deleteBoard)))
+	mux.Handle("GET /api/labels", a.requireUser(http.HandlerFunc(a.listLabels)))
 	mux.Handle("GET /api/tasks", a.requireUser(http.HandlerFunc(a.listTasks)))
 	mux.Handle("POST /api/tasks", a.requireUser(http.HandlerFunc(a.createTask)))
+	mux.Handle("GET /api/tasks/{id}", a.requireUser(http.HandlerFunc(a.getTask)))
 	mux.Handle("PATCH /api/tasks/{id}", a.requireUser(http.HandlerFunc(a.patchTask)))
 	mux.Handle("DELETE /api/tasks/{id}", a.requireUser(http.HandlerFunc(a.deleteTask)))
+	mux.Handle("PATCH /api/tasks/{id}/labels", a.requireUser(http.HandlerFunc(a.setTaskLabels)))
+	mux.Handle("PATCH /api/tasks/{id}/assignees", a.requireUser(http.HandlerFunc(a.setTaskAssignees)))
+	mux.Handle("POST /api/tasks/{id}/checklist", a.requireUser(http.HandlerFunc(a.addChecklistItem)))
+	mux.Handle("POST /api/tasks/{id}/checklist/reorder", a.requireUser(http.HandlerFunc(a.reorderChecklist)))
+	mux.Handle("PATCH /api/checklist/{id}", a.requireUser(http.HandlerFunc(a.patchChecklistItem)))
+	mux.Handle("DELETE /api/checklist/{id}", a.requireUser(http.HandlerFunc(a.deleteChecklistItem)))
+	mux.Handle("GET /api/tasks/{id}/comments", a.requireUser(http.HandlerFunc(a.listComments)))
+	mux.Handle("POST /api/tasks/{id}/comments", a.requireUser(http.HandlerFunc(a.createComment)))
 	return a.cors(mux)
 }
 
@@ -109,7 +124,9 @@ func (a *API) listTasks(w http.ResponseWriter, r *http.Request) {
 }
 
 type createTaskRequest struct {
+	BoardID     string  `json:"boardId"`
 	Title       string  `json:"title"`
+	Subtitle    string  `json:"subtitle"`
 	Description string  `json:"description"`
 	Status      string  `json:"status"`
 	Priority    string  `json:"priority"`
@@ -124,9 +141,18 @@ func (a *API) createTask(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
+	request.BoardID = strings.TrimSpace(request.BoardID)
+	if request.BoardID == "" {
+		writeError(w, http.StatusBadRequest, "boardId is required")
+		return
+	}
 	request.Title = strings.TrimSpace(request.Title)
 	if request.Title == "" || len(request.Title) > 200 {
 		writeError(w, http.StatusBadRequest, "title is required and must be 200 characters or fewer")
+		return
+	}
+	if len(request.Subtitle) > 200 {
+		writeError(w, http.StatusBadRequest, "subtitle is too long")
 		return
 	}
 	if len(request.Description) > 5000 {
@@ -155,7 +181,9 @@ func (a *API) createTask(w http.ResponseWriter, r *http.Request) {
 	}
 
 	task, err := a.store.CreateTask(r.Context(), model.Task{
+		BoardID:        request.BoardID,
 		Title:          request.Title,
+		Subtitle:       strings.TrimSpace(request.Subtitle),
 		Description:    strings.TrimSpace(request.Description),
 		Status:         request.Status,
 		Priority:       request.Priority,
@@ -192,7 +220,9 @@ func (n *nullableString) UnmarshalJSON(data []byte) error {
 }
 
 type patchTaskRequest struct {
+	BoardID     *string        `json:"boardId"`
 	Title       *string        `json:"title"`
+	Subtitle    *string        `json:"subtitle"`
 	Description *string        `json:"description"`
 	Status      *string        `json:"status"`
 	Priority    *string        `json:"priority"`
@@ -214,10 +244,20 @@ func (a *API) patchTask(w http.ResponseWriter, r *http.Request) {
 	}
 
 	patch := store.TaskPatch{
+		BoardID:     request.BoardID,
 		Title:       request.Title,
+		Subtitle:    request.Subtitle,
 		Description: request.Description,
 		Status:      request.Status,
 		Priority:    request.Priority,
+	}
+	if patch.Subtitle != nil {
+		trimmed := strings.TrimSpace(*patch.Subtitle)
+		if len(trimmed) > 200 {
+			writeError(w, http.StatusBadRequest, "subtitle is too long")
+			return
+		}
+		patch.Subtitle = &trimmed
 	}
 	if patch.Title != nil {
 		trimmed := strings.TrimSpace(*patch.Title)
@@ -320,11 +360,11 @@ func parseEmail(value *string) (*string, error) {
 }
 
 func validStatus(value string) bool {
-	return value == "todo" || value == "in_progress" || value == "done"
+	return value == "backlog" || value == "todo" || value == "in_progress" || value == "in_review" || value == "done"
 }
 
 func validPriority(value string) bool {
-	return value == "low" || value == "medium" || value == "high"
+	return value == "low" || value == "medium" || value == "high" || value == "urgent"
 }
 
 func decodeJSON(r *http.Request, destination any) error {

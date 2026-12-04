@@ -20,7 +20,7 @@ import {
   CommandSeparator,
 } from "@/components/ui/command";
 import { getBoardIcon } from "@/lib/icon-map";
-import { boards } from "@/lib/mock-data";
+import { boards } from "@/lib/data-store";
 import { tintStyles } from "@/lib/tone-styles";
 import { cn } from "@/lib/utils";
 

@@ -15,7 +15,7 @@ import (
 )
 
 const taskColumns = `
-	id::text, title, description, status, priority,
+	id::text, board_id::text, title, subtitle, description, status, priority,
 	due_at, notify_email,
 	created_by::text, created_by_email,
 	created_at, updated_at, completed_at
@@ -50,7 +50,10 @@ func (s *Store) ListTasks(ctx context.Context) ([]model.Task, error) {
 		}
 		tasks = append(tasks, task)
 	}
-	return tasks, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return s.withTaskRelations(ctx, tasks)
 }
 
 func (s *Store) CreateTask(ctx context.Context, task model.Task) (model.Task, error) {
@@ -62,16 +65,21 @@ func (s *Store) CreateTask(ctx context.Context, task model.Task) (model.Task, er
 
 	row := tx.QueryRow(ctx, `
 		insert into taskflow.tasks
-			(title, description, status, priority, due_at, notify_email, created_by, created_by_email)
-		values ($1, $2, $3, $4, $5, $6, $7, $8)
+			(board_id, title, subtitle, description, status, priority, due_at, notify_email, created_by, created_by_email)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 		returning `+taskColumns,
-		task.Title, task.Description, task.Status, task.Priority, task.DueAt, task.NotifyEmail,
-		task.CreatedBy, task.CreatedByEmail,
+		task.BoardID, task.Title, task.Subtitle, task.Description, task.Status, task.Priority,
+		task.DueAt, task.NotifyEmail, task.CreatedBy, task.CreatedByEmail,
 	)
 	created, err := scanTask(row)
 	if err != nil {
 		return model.Task{}, err
 	}
+	withRelations, err := s.withTaskRelations(ctx, []model.Task{created})
+	if err != nil {
+		return model.Task{}, err
+	}
+	created = withRelations[0]
 
 	event := newEvent("task.created", task.CreatedBy, created)
 	if err := s.enqueue(ctx, tx, event); err != nil {
@@ -84,7 +92,9 @@ func (s *Store) CreateTask(ctx context.Context, task model.Task) (model.Task, er
 }
 
 type TaskPatch struct {
+	BoardID     *string
 	Title       *string
+	Subtitle    *string
 	Description *string
 	Status      *string
 	Priority    *string
@@ -115,8 +125,14 @@ func (s *Store) UpdateTask(ctx context.Context, id, actorID string, patch TaskPa
 		return model.Task{}, err
 	}
 
+	if patch.BoardID != nil {
+		existing.BoardID = *patch.BoardID
+	}
 	if patch.Title != nil {
 		existing.Title = strings.TrimSpace(*patch.Title)
+	}
+	if patch.Subtitle != nil {
+		existing.Subtitle = strings.TrimSpace(*patch.Subtitle)
 	}
 	if patch.Description != nil {
 		existing.Description = strings.TrimSpace(*patch.Description)
@@ -161,19 +177,24 @@ func (s *Store) UpdateTask(ctx context.Context, id, actorID string, patch TaskPa
 
 	row = tx.QueryRow(ctx, `
 		update taskflow.tasks
-		set title = $2, description = $3, status = $4, priority = $5,
-			due_at = $6,
-			reminder_sent_at = case when $6::timestamptz is distinct from due_at then null else reminder_sent_at end,
-			notify_email = $7, completed_at = $8, updated_at = now()
+		set board_id = $2, title = $3, subtitle = $4, description = $5, status = $6, priority = $7,
+			due_at = $8,
+			reminder_sent_at = case when $8::timestamptz is distinct from due_at then null else reminder_sent_at end,
+			notify_email = $9, completed_at = $10, updated_at = now()
 		where id = $1 and deleted_at is null
 		returning `+taskColumns,
-		id, existing.Title, existing.Description, existing.Status, existing.Priority,
+		id, existing.BoardID, existing.Title, existing.Subtitle, existing.Description, existing.Status, existing.Priority,
 		existing.DueAt, existing.NotifyEmail, existing.CompletedAt,
 	)
 	updated, err := scanTask(row)
 	if err != nil {
 		return model.Task{}, err
 	}
+	withRelations, err := s.withTaskRelations(ctx, []model.Task{updated})
+	if err != nil {
+		return model.Task{}, err
+	}
+	updated = withRelations[0]
 
 	eventType := "task.updated"
 	if patch.Status != nil && updated.Status == "done" {
@@ -223,7 +244,7 @@ type rowScanner interface {
 func scanTask(row rowScanner) (model.Task, error) {
 	var task model.Task
 	err := row.Scan(
-		&task.ID, &task.Title, &task.Description, &task.Status, &task.Priority,
+		&task.ID, &task.BoardID, &task.Title, &task.Subtitle, &task.Description, &task.Status, &task.Priority,
 		&task.DueAt, &task.NotifyEmail,
 		&task.CreatedBy, &task.CreatedByEmail,
 		&task.CreatedAt, &task.UpdatedAt, &task.CompletedAt,
@@ -310,7 +331,325 @@ func (s *Store) TaskByID(ctx context.Context, id string) (model.Task, error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return model.Task{}, ErrNotFound
 	}
-	return task, err
+	if err != nil {
+		return model.Task{}, err
+	}
+	tasks, err := s.withTaskRelations(ctx, []model.Task{task})
+	if err != nil {
+		return model.Task{}, err
+	}
+	return tasks[0], nil
 }
 
 func (s *Store) RawPool() *pgxpool.Pool { return s.pool }
+
+func (s *Store) withTaskRelations(ctx context.Context, tasks []model.Task) ([]model.Task, error) {
+	if len(tasks) == 0 {
+		return tasks, nil
+	}
+
+	ids := make([]string, len(tasks))
+	byID := make(map[string]*model.Task, len(tasks))
+	for i := range tasks {
+		ids[i] = tasks[i].ID
+		byID[tasks[i].ID] = &tasks[i]
+		tasks[i].Checklist = []model.ChecklistItem{}
+		tasks[i].Labels = []model.Label{}
+		tasks[i].Assignees = []model.Assignee{}
+	}
+
+	checkRows, err := s.pool.Query(ctx, `
+		select id::text, task_id::text, label, completed, position
+		from taskflow.checklist_items
+		where task_id = any($1::uuid[])
+		order by position, created_at
+	`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer checkRows.Close()
+	for checkRows.Next() {
+		var item model.ChecklistItem
+		if err := checkRows.Scan(&item.ID, &item.TaskID, &item.Label, &item.Completed, &item.Position); err != nil {
+			return nil, err
+		}
+		if task := byID[item.TaskID]; task != nil {
+			task.Checklist = append(task.Checklist, item)
+		}
+	}
+	if err := checkRows.Err(); err != nil {
+		return nil, err
+	}
+
+	labelRows, err := s.pool.Query(ctx, `
+		select tl.task_id::text, l.id::text, l.name, l.tone
+		from taskflow.task_labels tl
+		join taskflow.labels l on l.id = tl.label_id
+		where tl.task_id = any($1::uuid[])
+		order by l.name
+	`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer labelRows.Close()
+	for labelRows.Next() {
+		var taskID string
+		var label model.Label
+		if err := labelRows.Scan(&taskID, &label.ID, &label.Name, &label.Tone); err != nil {
+			return nil, err
+		}
+		if task := byID[taskID]; task != nil {
+			task.Labels = append(task.Labels, label)
+		}
+	}
+	if err := labelRows.Err(); err != nil {
+		return nil, err
+	}
+
+	assigneeRows, err := s.pool.Query(ctx, `
+		select task_id::text, user_id::text, email from taskflow.task_assignees where task_id = any($1::uuid[])
+	`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer assigneeRows.Close()
+	for assigneeRows.Next() {
+		var taskID string
+		var assignee model.Assignee
+		if err := assigneeRows.Scan(&taskID, &assignee.UserID, &assignee.Email); err != nil {
+			return nil, err
+		}
+		if task := byID[taskID]; task != nil {
+			task.Assignees = append(task.Assignees, assignee)
+		}
+	}
+	if err := assigneeRows.Err(); err != nil {
+		return nil, err
+	}
+
+	countRows, err := s.pool.Query(ctx, `
+		select task_id::text, count(*)::int from taskflow.comments where task_id = any($1::uuid[]) group by task_id
+	`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer countRows.Close()
+	for countRows.Next() {
+		var taskID string
+		var count int
+		if err := countRows.Scan(&taskID, &count); err != nil {
+			return nil, err
+		}
+		if task := byID[taskID]; task != nil {
+			task.CommentsCount = count
+		}
+	}
+	return tasks, countRows.Err()
+}
+
+func (s *Store) ListBoards(ctx context.Context) ([]model.Board, error) {
+	rows, err := s.pool.Query(ctx, `
+		select id::text, name, description, kind, tint, icon, pinned, archived, created_by::text, created_at, updated_at
+		from taskflow.boards order by pinned desc, updated_at desc
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	boards := make([]model.Board, 0)
+	for rows.Next() {
+		var board model.Board
+		if err := rows.Scan(&board.ID, &board.Name, &board.Description, &board.Kind, &board.Tint, &board.Icon, &board.Pinned, &board.Archived, &board.CreatedBy, &board.CreatedAt, &board.UpdatedAt); err != nil {
+			return nil, err
+		}
+		boards = append(boards, board)
+	}
+	return boards, rows.Err()
+}
+
+func (s *Store) CreateBoard(ctx context.Context, board model.Board) (model.Board, error) {
+	row := s.pool.QueryRow(ctx, `
+		insert into taskflow.boards (name, description, kind, tint, icon, pinned, archived, created_by)
+		values ($1, $2, $3, $4, $5, $6, $7, $8)
+		returning id::text, name, description, kind, tint, icon, pinned, archived, created_by::text, created_at, updated_at
+	`, board.Name, board.Description, board.Kind, board.Tint, board.Icon, board.Pinned, board.Archived, board.CreatedBy)
+	return scanBoard(row)
+}
+
+type BoardPatch struct {
+	Name        *string
+	Description *string
+	Kind        *string
+	Tint        *string
+	Icon        *string
+	Pinned      *bool
+	Archived    *bool
+}
+
+func (s *Store) UpdateBoard(ctx context.Context, id string, patch BoardPatch) (model.Board, error) {
+	row := s.pool.QueryRow(ctx, `
+		update taskflow.boards set
+			name = coalesce($2, name),
+			description = coalesce($3, description),
+			kind = coalesce($4, kind),
+			tint = coalesce($5, tint),
+			icon = coalesce($6, icon),
+			pinned = coalesce($7, pinned),
+			archived = coalesce($8, archived),
+			updated_at = now()
+		where id = $1
+		returning id::text, name, description, kind, tint, icon, pinned, archived, created_by::text, created_at, updated_at
+	`, id, patch.Name, patch.Description, patch.Kind, patch.Tint, patch.Icon, patch.Pinned, patch.Archived)
+	board, err := scanBoard(row)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return model.Board{}, ErrNotFound
+	}
+	return board, err
+}
+
+func (s *Store) DeleteBoard(ctx context.Context, id string) error {
+	tag, err := s.pool.Exec(ctx, `delete from taskflow.boards where id = $1`, id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) ListLabels(ctx context.Context) ([]model.Label, error) {
+	rows, err := s.pool.Query(ctx, `select id::text, name, tone from taskflow.labels order by name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	labels := make([]model.Label, 0)
+	for rows.Next() {
+		var label model.Label
+		if err := rows.Scan(&label.ID, &label.Name, &label.Tone); err != nil {
+			return nil, err
+		}
+		labels = append(labels, label)
+	}
+	return labels, rows.Err()
+}
+
+func (s *Store) SetTaskLabels(ctx context.Context, taskID string, labelIDs []string) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `delete from taskflow.task_labels where task_id = $1`, taskID); err != nil {
+		return err
+	}
+	for _, labelID := range labelIDs {
+		if _, err := tx.Exec(ctx, `insert into taskflow.task_labels (task_id, label_id) values ($1, $2) on conflict do nothing`, taskID, labelID); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}
+
+func (s *Store) SetTaskAssignees(ctx context.Context, taskID string, users []model.Assignee) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `delete from taskflow.task_assignees where task_id = $1`, taskID); err != nil {
+		return err
+	}
+	for _, user := range users {
+		if _, err := tx.Exec(ctx, `insert into taskflow.task_assignees (task_id, user_id, email) values ($1, $2, $3) on conflict do nothing`, taskID, user.UserID, user.Email); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}
+
+func (s *Store) ListComments(ctx context.Context, taskID string) ([]model.Comment, error) {
+	rows, err := s.pool.Query(ctx, `
+		select id::text, task_id::text, author_id::text, author_email, body, created_at
+		from taskflow.comments where task_id = $1 order by created_at
+	`, taskID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	comments := make([]model.Comment, 0)
+	for rows.Next() {
+		var comment model.Comment
+		if err := rows.Scan(&comment.ID, &comment.TaskID, &comment.AuthorID, &comment.AuthorEmail, &comment.Body, &comment.CreatedAt); err != nil {
+			return nil, err
+		}
+		comments = append(comments, comment)
+	}
+	return comments, rows.Err()
+}
+
+func (s *Store) CreateComment(ctx context.Context, comment model.Comment) (model.Comment, error) {
+	row := s.pool.QueryRow(ctx, `
+		insert into taskflow.comments (task_id, author_id, author_email, body) values ($1, $2, $3, $4)
+		returning id::text, task_id::text, author_id::text, author_email, body, created_at
+	`, comment.TaskID, comment.AuthorID, comment.AuthorEmail, comment.Body)
+	var created model.Comment
+	err := row.Scan(&created.ID, &created.TaskID, &created.AuthorID, &created.AuthorEmail, &created.Body, &created.CreatedAt)
+	return created, err
+}
+
+func (s *Store) AddChecklistItem(ctx context.Context, taskID, label string) (model.ChecklistItem, error) {
+	row := s.pool.QueryRow(ctx, `
+		insert into taskflow.checklist_items (task_id, label, position)
+		values ($1, $2, coalesce((select max(position) + 1 from taskflow.checklist_items where task_id = $1), 0))
+		returning id::text, task_id::text, label, completed, position
+	`, taskID, label)
+	var item model.ChecklistItem
+	err := row.Scan(&item.ID, &item.TaskID, &item.Label, &item.Completed, &item.Position)
+	return item, err
+}
+
+func (s *Store) UpdateChecklistItem(ctx context.Context, id string, label *string, completed *bool) (model.ChecklistItem, error) {
+	row := s.pool.QueryRow(ctx, `
+		update taskflow.checklist_items set label = coalesce($2, label), completed = coalesce($3, completed) where id = $1
+		returning id::text, task_id::text, label, completed, position
+	`, id, label, completed)
+	var item model.ChecklistItem
+	err := row.Scan(&item.ID, &item.TaskID, &item.Label, &item.Completed, &item.Position)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return model.ChecklistItem{}, ErrNotFound
+	}
+	return item, err
+}
+
+func (s *Store) DeleteChecklistItem(ctx context.Context, id string) error {
+	tag, err := s.pool.Exec(ctx, `delete from taskflow.checklist_items where id = $1`, id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) ReorderChecklist(ctx context.Context, taskID string, ids []string) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	for position, id := range ids {
+		if _, err := tx.Exec(ctx, `update taskflow.checklist_items set position = $1 where id = $2 and task_id = $3`, position, id, taskID); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}
+
+func scanBoard(row rowScanner) (model.Board, error) {
+	var board model.Board
+	err := row.Scan(&board.ID, &board.Name, &board.Description, &board.Kind, &board.Tint, &board.Icon, &board.Pinned, &board.Archived, &board.CreatedBy, &board.CreatedAt, &board.UpdatedAt)
+	return board, err
+}

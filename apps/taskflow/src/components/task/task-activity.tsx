@@ -4,7 +4,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { currentUser } from "@/lib/mock-data";
+import { currentUser } from "@/lib/data-store";
 import { formatRelativeTime, getAvatarGradient, getInitials } from "@/lib/task-utils";
 import { cn } from "@/lib/utils";
 import type { Member, Task } from "@/types/task";

@@ -2,7 +2,7 @@ import { Link } from "@/components/shared/app-link";
 import { CalendarClock, CircleDashed, ListChecks, TriangleAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/shared/empty-state";
-import { boards, currentUser, getBoardById, tasks } from "@/lib/mock-data";
+import { boards, currentUser, getBoardById, tasks } from "@/lib/data-store";
 import { formatDueDate, getInitials, isDueToday, isOverdue } from "@/lib/task-utils";
 import { statusStyles } from "@/lib/tone-styles";
 import { cn } from "@/lib/utils";

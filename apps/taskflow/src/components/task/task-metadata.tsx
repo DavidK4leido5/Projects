@@ -28,7 +28,7 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { AvatarGroup } from "@/components/shared/avatar-group";
 import { PriorityBadge } from "@/components/shared/priority-badge";
-import { labels, members } from "@/lib/mock-data";
+import { labels, members } from "@/lib/data-store";
 import { formatFullDate, getAvatarGradient, getInitials } from "@/lib/task-utils";
 import { priorityStyles, tintStyles } from "@/lib/tone-styles";
 import { cn } from "@/lib/utils";

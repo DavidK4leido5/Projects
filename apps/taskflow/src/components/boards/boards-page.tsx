@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { LayoutGrid, LayoutList, Plus, SearchX } from "lucide-react";
 import { toast } from "sonner";
+import { taskflowApi } from "@/lib/api";
+import { syncStore } from "@/lib/data-store";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -17,7 +19,6 @@ import {
   CreateBoardCard,
 } from "./board-card";
 import {
-  createBoardId,
   filterAndSortBoards,
   getFilterCount,
   type BoardFilter,
@@ -109,15 +110,23 @@ export function BoardsPage({ initialBoards, tasks, currentUser, openNewOnLoad }:
   }
 
   function handlePinToggle(boardId: string) {
+    const board = boards.find((item) => item.id === boardId);
+    if (!board) return;
     setBoards((current) =>
-      current.map((board) => (board.id === boardId ? { ...board, pinned: !board.pinned } : board)),
+      current.map((item) => (item.id === boardId ? { ...item, pinned: !item.pinned } : item)),
     );
+    void taskflowApi
+      .updateBoard(boardId, { pinned: !board.pinned })
+      .catch(() => toast.error("Could not update the board"));
   }
 
   function handleRename(boardId: string, name: string) {
     setBoards((current) =>
       current.map((board) => (board.id === boardId ? { ...board, name } : board)),
     );
+    void taskflowApi
+      .updateBoard(boardId, { name })
+      .catch(() => toast.error("Could not rename the board"));
   }
 
   function handleToggleArchive(boardId: string) {
@@ -127,15 +136,22 @@ export function BoardsPage({ initialBoards, tasks, currentUser, openNewOnLoad }:
     setBoards((current) =>
       current.map((item) => (item.id === boardId ? { ...item, archived: nextArchived } : item)),
     );
+    void taskflowApi
+      .updateBoard(boardId, { archived: nextArchived })
+      .catch(() => toast.error("Could not update the board"));
     if (nextArchived) {
       toast.success("Board archived", {
         description: board.name,
         action: {
           label: "Undo",
-          onClick: () =>
+          onClick: () => {
             setBoards((current) =>
               current.map((item) => (item.id === boardId ? { ...item, archived: false } : item)),
-            ),
+            );
+            void taskflowApi
+              .updateBoard(boardId, { archived: false })
+              .catch(() => toast.error("Could not restore the board"));
+          },
         },
       });
     } else {
@@ -147,44 +163,46 @@ export function BoardsPage({ initialBoards, tasks, currentUser, openNewOnLoad }:
     const index = boards.findIndex((board) => board.id === boardId);
     const board = boards[index];
     if (!board) return;
-    // INTEGRATION: call the delete mutation here, then drop the optimistic row.
     setBoards((current) => current.filter((item) => item.id !== boardId));
-    toast.success("Board deleted", {
-      description: board.name,
-      action: {
-        label: "Undo",
-        onClick: () =>
-          setBoards((current) => {
-            if (current.some((item) => item.id === boardId)) return current;
-            const next = [...current];
-            next.splice(Math.min(index, next.length), 0, board);
-            return next;
-          }),
-      },
-    });
+    void taskflowApi
+      .deleteBoard(boardId)
+      .then(() => toast.success("Board deleted", { description: board.name }))
+      .catch(() => toast.error("Could not delete the board"));
   }
 
-  function handleCreateBoard(input: NewBoardInput) {
-    // INTEGRATION: replace with a create mutation; keep the optimistic insert below.
-    const board: Board = {
-      id: createBoardId(input.name),
-      name: input.name,
-      description: input.description || undefined,
-      kind: input.kind,
-      icon: input.icon,
-      tint: input.tint,
-      pinned: false,
-      archived: false,
-      members: [currentUser],
-      updatedAt: new Date().toISOString(),
-      createdBy: currentUser.id,
-      taskCounts: { ...EMPTY_STATUS_COUNTS },
-      progress: 0,
-    };
-    setBoards((current) => [board, ...current]);
-    setFilter("all");
-    setSearch("");
-    setSort("updated");
+  async function handleCreateBoard(input: NewBoardInput) {
+    try {
+      const { board: created } = await taskflowApi.createBoard({
+        name: input.name,
+        description: input.description,
+        kind: input.kind,
+        tint: input.tint,
+        icon: input.icon,
+      });
+      const board: Board = {
+        id: created.id,
+        name: created.name,
+        description: created.description || undefined,
+        kind: created.kind,
+        icon: created.icon,
+        tint: created.tint as Board["tint"],
+        pinned: created.pinned,
+        archived: created.archived,
+        members: [currentUser],
+        updatedAt: created.updatedAt,
+        createdBy: created.createdBy,
+        taskCounts: { ...EMPTY_STATUS_COUNTS },
+        progress: 0,
+      };
+      setBoards((current) => [board, ...current]);
+      setFilter("all");
+      setSearch("");
+      setSort("updated");
+      toast.success("Board created", { description: board.name });
+      void syncStore();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not create the board");
+    }
   }
 
   const newBoardButton = (

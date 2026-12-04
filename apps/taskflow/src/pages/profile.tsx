@@ -1,10 +1,10 @@
 import { LogOut } from "lucide-react";
-import { toast } from "sonner";
+import { supabase } from "@/lib/supabase";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
-import { currentUser, workspace } from "@/lib/mock-data";
+import { currentUser, workspace } from "@/lib/data-store";
 import { getAvatarGradient, getInitials } from "@/lib/task-utils";
 import { cn } from "@/lib/utils";
 
@@ -66,7 +66,7 @@ export default function ProfilePage() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => toast("Sign out is UI-only in this build")}
+            onClick={() => void supabase.auth.signOut()}
             className="shrink-0 gap-1.5 text-[12px]"
           >
             <LogOut className="size-3.5" aria-hidden="true" />

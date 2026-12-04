@@ -2,7 +2,7 @@
 
 Event-driven task management showcase inside the Projects monorepo.
 
-The current `apps/taskflow` frontend is a React + Vite multi-board Kanban UI running on mock data. It does not call the API or Supabase yet. The backend, Supabase, queue, and deployment sections below describe the existing Go service that the UI can be wired to later.
+The `apps/taskflow` frontend is a React + Vite multi-board Kanban UI connected to the Go API and Supabase Auth. Boards, tasks, checklists, labels, assignees, and comments are persisted through the API. The queue, Realtime, and scheduled reminder sections below describe the backend behavior.
 
 ## Shape
 
@@ -66,7 +66,13 @@ The API validates Supabase Auth access tokens through the project JWKS derived
 from `SUPABASE_URL`. New Supabase projects use asymmetric signing keys, so the
 legacy `SUPABASE_JWT_SECRET` is only an optional HS256 fallback.
 
-The current Taskflow UI needs no environment variables. When it is connected to the Go API, add the API URL and Supabase settings to the frontend then.
+Frontend:
+
+```text
+VITE_SUPABASE_URL
+VITE_SUPABASE_ANON_KEY
+VITE_API_URL
+```
 
 ## Run
 

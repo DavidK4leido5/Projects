@@ -9,7 +9,7 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb";
-import { getBoardById, getTaskById } from "@/lib/mock-data";
+import { getBoardById, getTaskById } from "@/lib/data-store";
 import { cn } from "@/lib/utils";
 
 export interface Crumb {

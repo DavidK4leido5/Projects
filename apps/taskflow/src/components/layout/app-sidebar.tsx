@@ -43,7 +43,8 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar";
 import { AvatarGroup } from "@/components/shared/avatar-group";
-import { boards, currentUser, members, tasks, workspace } from "@/lib/mock-data";
+import { boards, currentUser, members, tasks, workspace } from "@/lib/data-store";
+import { supabase } from "@/lib/supabase";
 import { getAvatarGradient, getInitials } from "@/lib/task-utils";
 import { tintStyles } from "@/lib/tone-styles";
 import { cn } from "@/lib/utils";
@@ -373,7 +374,7 @@ export function AppSidebar() {
                 {/* INTEGRATION: replace with the real sign-out action. */}
                 <DropdownMenuItem
                   variant="destructive"
-                  onClick={() => toast("Sign out is UI-only in this build")}
+                  onClick={() => void supabase.auth.signOut()}
                   className="h-8 gap-2 text-[13px]"
                 >
                   <LogOut aria-hidden="true" />
