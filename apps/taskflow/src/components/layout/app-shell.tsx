@@ -1,18 +1,19 @@
-import { useEffect, type CSSProperties } from "react";
-import { Outlet, useLocation } from "react-router-dom";
+import { Suspense, useLayoutEffect, type CSSProperties } from "react";
+import { Outlet } from "react-router-dom";
 import { AppSidebar } from "@/components/layout/app-sidebar";
-import { Breadcrumbs, getRouteMeta } from "@/components/layout/breadcrumbs";
+import { Breadcrumbs, useRouteMeta } from "@/components/layout/breadcrumbs";
 import { CommandMenuProvider, CommandMenuTrigger } from "@/components/layout/command-menu";
 import { MobileBottomNav } from "@/components/layout/mobile-bottom-nav";
 import { MobileTopBar } from "@/components/layout/mobile-top-bar";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
+import { ErrorBoundary } from "@/components/error-boundary";
+import { PageSkeleton } from "@/components/loading/skeletons";
 
 export function AppShell() {
-  const { pathname } = useLocation();
-  const { title } = getRouteMeta(pathname);
+  const { title } = useRouteMeta();
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     document.title = `${title} | Taskflow`;
   }, [title]);
 
@@ -39,7 +40,11 @@ export function AppShell() {
 
           <div className="flex min-h-0 flex-1 flex-col overflow-x-clip px-3 pt-3 pb-[calc(5rem+env(safe-area-inset-bottom))] sm:px-4 lg:overflow-y-auto lg:px-5 lg:pt-4 lg:pb-5">
             <div className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col lg:min-h-0">
-              <Outlet />
+              <ErrorBoundary>
+                <Suspense fallback={<PageSkeleton />}>
+                  <Outlet />
+                </Suspense>
+              </ErrorBoundary>
             </div>
           </div>
         </SidebarInset>

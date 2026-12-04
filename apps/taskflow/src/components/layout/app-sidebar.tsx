@@ -43,7 +43,7 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar";
 import { AvatarGroup } from "@/components/shared/avatar-group";
-import { boards, currentUser, members, tasks, workspace } from "@/lib/data-store";
+import { useWorkspace } from "@/hooks/use-workspace";
 import { supabase } from "@/lib/supabase";
 import { getAvatarGradient, getInitials } from "@/lib/task-utils";
 import { tintStyles } from "@/lib/tone-styles";
@@ -51,13 +51,7 @@ import { cn } from "@/lib/utils";
 import { useCommandMenu } from "./command-menu";
 import { ThemeToggle } from "./theme-toggle";
 
-// INTEGRATION: swap for the real unread inbox count once the inbox query exists.
-const inboxCount = tasks.filter(
-  (task) =>
-    task.status === "in_review" && task.assignees.some((member) => member.id === currentUser.id),
-).length;
-
-const pinnedBoards = boards.filter((board) => board.pinned);
+const workspace = { name: "Taskflow", label: "Northstar Studio" };
 
 const navItemClass =
   "h-8 gap-2.5 rounded-lg px-2 text-[13px] font-normal text-muted-foreground transition-colors hover:bg-black/[0.035] hover:text-foreground data-active:bg-card data-active:font-medium data-active:text-foreground data-active:shadow-[0_1px_2px_rgba(0,0,0,0.05)] data-active:ring-1 data-active:ring-border/70 dark:hover:bg-white/[0.05] dark:data-active:bg-card";
@@ -101,7 +95,14 @@ export function AppSidebar() {
   const pathname = usePathname();
   const router = useRouter();
   const { setOpen: setCommandOpen } = useCommandMenu();
+  const { boards, currentUser, members, tasks } = useWorkspace();
   const [pinnedOpen, setPinnedOpen] = useState(true);
+
+  const inboxCount = tasks.filter(
+    (task) =>
+      task.status === "in_review" && task.assignees.some((member) => member.id === currentUser.id),
+  ).length;
+  const pinnedBoards = boards.filter((board) => board.pinned);
 
   const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
   const isBoardActive = (boardId: string) =>

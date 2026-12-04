@@ -1,8 +1,7 @@
-import { useEffect } from "react";
+import { useLayoutEffect } from "react";
 import { useFieldArray, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Plus, X } from "lucide-react";
-import { toast } from "sonner";
 import { z } from "zod";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -97,7 +96,7 @@ export function NewTaskForm({
   });
   const checklist = useFieldArray({ control: form.control, name: "checklist" });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (open) form.reset(makeDefaults(defaultStatus));
   }, [open, defaultStatus, form]);
 
@@ -116,7 +115,6 @@ export function NewTaskForm({
         .filter((item) => item.label.trim().length > 0)
         .map((item) => ({ label: item.label.trim(), completed: item.completed })),
     });
-    toast.success("Task created");
     onOpenChange(false);
   }
 

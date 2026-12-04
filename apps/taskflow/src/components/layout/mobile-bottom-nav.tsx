@@ -21,15 +21,9 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from "@/components/ui/drawer";
-import { currentUser, tasks } from "@/lib/data-store";
+import { useWorkspace } from "@/hooks/use-workspace";
 import { cn } from "@/lib/utils";
 import { isTaskDetailRoute } from "./breadcrumbs";
-
-// INTEGRATION: swap for the real unread inbox count once the inbox query exists.
-const inboxCount = tasks.filter(
-  (task) =>
-    task.status === "in_review" && task.assignees.some((member) => member.id === currentUser.id),
-).length;
 
 interface NavSlotProps {
   href: string;
@@ -64,7 +58,12 @@ function NavSlot({ href, label, icon: Icon, active, badge }: NavSlotProps) {
 
 export function MobileBottomNav() {
   const pathname = usePathname();
+  const { currentUser, tasks } = useWorkspace();
   const [createOpen, setCreateOpen] = useState(false);
+  const inboxCount = tasks.filter(
+    (task) =>
+      task.status === "in_review" && task.assignees.some((member) => member.id === currentUser.id),
+  ).length;
 
   // Task detail renders its own contextual bottom bar.
   if (isTaskDetailRoute(pathname)) return null;

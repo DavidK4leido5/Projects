@@ -1,23 +1,16 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { LayoutGrid, LayoutList, Plus, SearchX } from "lucide-react";
 import { toast } from "sonner";
-import { taskflowApi } from "@/lib/api";
-import { syncStore } from "@/lib/data-store";
+import { useCreateBoard, useDeleteBoard, useUpdateBoard } from "@/hooks/use-workspace";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { EMPTY_STATUS_COUNTS, getBoardTaskTotal } from "@/lib/board-utils";
+import { getBoardTaskTotal } from "@/lib/board-utils";
 import { daysUntil } from "@/lib/task-utils";
 import { cn } from "@/lib/utils";
 import type { Board } from "@/types/board";
 import type { Member, Task } from "@/types/task";
-import {
-  BoardCard,
-  BoardCardSkeleton,
-  BoardRow,
-  BoardRowSkeleton,
-  CreateBoardCard,
-} from "./board-card";
+import { BoardCard, BoardRow, CreateBoardCard } from "./board-card";
 import {
   filterAndSortBoards,
   getFilterCount,
@@ -30,32 +23,31 @@ import { BoardsFilterBar } from "./filter-bar";
 import { NewBoardForm, type NewBoardInput } from "./new-board-form";
 
 interface BoardsPageProps {
-  initialBoards: Board[];
+  boards: Board[];
   tasks: Task[];
   currentUser: Member;
   openNewOnLoad: boolean;
 }
 
 const GRID_CLASS = "grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3";
-const SKELETON_CARDS = 6;
-const SKELETON_ROWS = 4;
 
-export function BoardsPage({ initialBoards, tasks, currentUser, openNewOnLoad }: BoardsPageProps) {
-  // INTEGRATION: initialBoards/tasks come from mock-data today. Swap the page props for a
-  // cached data-layer read; keep the local state shape so optimistic updates still apply.
-  const [boards, setBoards] = useState<Board[]>(initialBoards);
+export function BoardsPage({ boards, tasks, currentUser, openNewOnLoad }: BoardsPageProps) {
   const [filter, setFilter] = useState<BoardFilter>("all");
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<BoardSort>("updated");
   const [view, setView] = useState<BoardView>("grid");
   const [newBoardOpen, setNewBoardOpen] = useState(openNewOnLoad);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isTransitioning, startTransition] = useTransition();
 
-  useEffect(() => {
-    // Simulated first data load so the skeleton state is real, not decorative.
-    const timer = window.setTimeout(() => setIsLoading(false), 420);
-    return () => window.clearTimeout(timer);
-  }, []);
+  const createBoard = useCreateBoard();
+  const updateBoard = useUpdateBoard();
+  const deleteBoard = useDeleteBoard();
+
+  const pendingBoardId = updateBoard.isPending
+    ? updateBoard.variables?.id
+    : deleteBoard.isPending
+      ? deleteBoard.variables
+      : undefined;
 
   const counts: Record<BoardFilter, number> = useMemo(
     () => ({
@@ -98,110 +90,97 @@ export function BoardsPage({ initialBoards, tasks, currentUser, openNewOnLoad }:
 
   const isFiltering = filter !== "all" || search.trim().length > 0;
   const hasNoBoards = boards.length === 0;
-  const showNoResults = !isLoading && !hasNoBoards && filteredBoards.length === 0;
+  const showNoResults = !hasNoBoards && filteredBoards.length === 0;
 
   function handleFilterChange(next: BoardFilter) {
-    setFilter(next);
+    startTransition(() => setFilter(next));
+  }
+
+  function handleSearchChange(next: string) {
+    startTransition(() => setSearch(next));
+  }
+
+  function handleSortChange(next: BoardSort) {
+    startTransition(() => setSort(next));
   }
 
   function handleClearFilters() {
-    setFilter("all");
-    setSearch("");
+    startTransition(() => {
+      setFilter("all");
+      setSearch("");
+    });
   }
 
   function handlePinToggle(boardId: string) {
     const board = boards.find((item) => item.id === boardId);
     if (!board) return;
-    setBoards((current) =>
-      current.map((item) => (item.id === boardId ? { ...item, pinned: !item.pinned } : item)),
+    updateBoard.mutate(
+      { id: boardId, input: { pinned: !board.pinned } },
+      { onError: () => toast.error("Could not update the board") },
     );
-    void taskflowApi
-      .updateBoard(boardId, { pinned: !board.pinned })
-      .catch(() => toast.error("Could not update the board"));
   }
 
   function handleRename(boardId: string, name: string) {
-    setBoards((current) =>
-      current.map((board) => (board.id === boardId ? { ...board, name } : board)),
+    updateBoard.mutate(
+      { id: boardId, input: { name } },
+      { onError: () => toast.error("Could not rename the board") },
     );
-    void taskflowApi
-      .updateBoard(boardId, { name })
-      .catch(() => toast.error("Could not rename the board"));
   }
 
   function handleToggleArchive(boardId: string) {
     const board = boards.find((item) => item.id === boardId);
     if (!board) return;
     const nextArchived = !board.archived;
-    setBoards((current) =>
-      current.map((item) => (item.id === boardId ? { ...item, archived: nextArchived } : item)),
-    );
-    void taskflowApi
-      .updateBoard(boardId, { archived: nextArchived })
-      .catch(() => toast.error("Could not update the board"));
-    if (nextArchived) {
-      toast.success("Board archived", {
-        description: board.name,
-        action: {
-          label: "Undo",
-          onClick: () => {
-            setBoards((current) =>
-              current.map((item) => (item.id === boardId ? { ...item, archived: false } : item)),
-            );
-            void taskflowApi
-              .updateBoard(boardId, { archived: false })
-              .catch(() => toast.error("Could not restore the board"));
-          },
+    updateBoard.mutate(
+      { id: boardId, input: { archived: nextArchived } },
+      {
+        onSuccess: () => {
+          if (nextArchived) {
+            toast.success("Board archived", {
+              description: board.name,
+              action: {
+                label: "Undo",
+                onClick: () =>
+                  updateBoard.mutate(
+                    { id: boardId, input: { archived: false } },
+                    { onError: () => toast.error("Could not restore the board") },
+                  ),
+              },
+            });
+          } else {
+            toast.success("Board restored", { description: board.name });
+          }
         },
-      });
-    } else {
-      toast.success("Board restored", { description: board.name });
-    }
+        onError: () => toast.error("Could not update the board"),
+      },
+    );
   }
 
   function handleDelete(boardId: string) {
-    const index = boards.findIndex((board) => board.id === boardId);
-    const board = boards[index];
+    const board = boards.find((item) => item.id === boardId);
     if (!board) return;
-    setBoards((current) => current.filter((item) => item.id !== boardId));
-    void taskflowApi
-      .deleteBoard(boardId)
-      .then(() => toast.success("Board deleted", { description: board.name }))
-      .catch(() => toast.error("Could not delete the board"));
+    deleteBoard.mutate(boardId, {
+      onSuccess: () => toast.success("Board deleted", { description: board.name }),
+      onError: () => toast.error("Could not delete the board"),
+    });
   }
 
   async function handleCreateBoard(input: NewBoardInput) {
     try {
-      const { board: created } = await taskflowApi.createBoard({
+      await createBoard.mutateAsync({
         name: input.name,
         description: input.description,
         kind: input.kind,
         tint: input.tint,
         icon: input.icon,
       });
-      const board: Board = {
-        id: created.id,
-        name: created.name,
-        description: created.description || undefined,
-        kind: created.kind,
-        icon: created.icon,
-        tint: created.tint as Board["tint"],
-        pinned: created.pinned,
-        archived: created.archived,
-        members: [currentUser],
-        updatedAt: created.updatedAt,
-        createdBy: created.createdBy,
-        taskCounts: { ...EMPTY_STATUS_COUNTS },
-        progress: 0,
-      };
-      setBoards((current) => [board, ...current]);
       setFilter("all");
       setSearch("");
       setSort("updated");
-      toast.success("Board created", { description: board.name });
-      void syncStore();
+      toast.success("Board created", { description: input.name });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not create the board");
+      throw error;
     }
   }
 
@@ -209,6 +188,7 @@ export function BoardsPage({ initialBoards, tasks, currentUser, openNewOnLoad }:
     <Button
       type="button"
       onClick={() => setNewBoardOpen(true)}
+      disabled={createBoard.isPending}
       className="h-11 gap-1.5 bg-foreground px-3.5 text-background hover:bg-foreground/90 sm:h-8"
     >
       <Plus className="size-3.5" aria-hidden="true" />
@@ -263,30 +243,17 @@ export function BoardsPage({ initialBoards, tasks, currentUser, openNewOnLoad }:
           counts={counts}
           onFilterChange={handleFilterChange}
           search={search}
-          onSearchChange={setSearch}
+          onSearchChange={handleSearchChange}
           sort={sort}
-          onSortChange={setSort}
+          onSortChange={handleSortChange}
         />
 
-        <section aria-label="Boards list" className="min-w-0">
-          {isLoading ? (
-            view === "list" ? (
-              <div className="overflow-hidden rounded-xl border border-border/80 bg-card">
-                {Array.from({ length: SKELETON_ROWS }).map((_, index) => (
-                  <BoardRowSkeleton
-                    key={index}
-                    className={index > 0 ? "border-t border-border/60" : undefined}
-                  />
-                ))}
-              </div>
-            ) : (
-              <div className={GRID_CLASS}>
-                {Array.from({ length: SKELETON_CARDS }).map((_, index) => (
-                  <BoardCardSkeleton key={index} />
-                ))}
-              </div>
-            )
-          ) : hasNoBoards ? (
+        <section
+          aria-label="Boards list"
+          aria-busy={isTransitioning || pendingBoardId !== undefined}
+          className="min-w-0"
+        >
+          {hasNoBoards ? (
             <EmptyState
               icon={LayoutGrid}
               title="No boards yet"
@@ -312,6 +279,7 @@ export function BoardsPage({ initialBoards, tasks, currentUser, openNewOnLoad }:
                 <BoardCard
                   key={board.id}
                   board={board}
+                  pending={pendingBoardId === board.id}
                   onPinToggle={handlePinToggle}
                   onRename={handleRename}
                   onToggleArchive={handleToggleArchive}
@@ -329,6 +297,7 @@ export function BoardsPage({ initialBoards, tasks, currentUser, openNewOnLoad }:
                   <BoardRow
                     key={board.id}
                     board={board}
+                    pending={pendingBoardId === board.id}
                     className={cn(index > 0 && "border-t border-border/60")}
                     onPinToggle={handlePinToggle}
                     onToggleArchive={handleToggleArchive}
@@ -348,6 +317,7 @@ export function BoardsPage({ initialBoards, tasks, currentUser, openNewOnLoad }:
         open={newBoardOpen}
         onOpenChange={setNewBoardOpen}
         currentUser={currentUser}
+        pending={createBoard.isPending}
         onCreateBoard={handleCreateBoard}
       />
     </div>

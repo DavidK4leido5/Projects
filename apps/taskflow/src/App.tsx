@@ -1,11 +1,13 @@
+import { lazy } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { AppShell } from "@/components/layout/app-shell";
-import BoardsRoute from "@/pages/boards";
-import BoardPage from "@/pages/board";
-import TaskPage from "@/pages/task";
-import InboxPage from "@/pages/inbox";
-import MyTasksPage from "@/pages/my-tasks";
-import ProfilePage from "@/pages/profile";
+
+const BoardsRoute = lazy(() => import("@/pages/boards"));
+const BoardPage = lazy(() => import("@/pages/board"));
+const TaskPage = lazy(() => import("@/pages/task"));
+const InboxPage = lazy(() => import("@/pages/inbox"));
+const MyTasksPage = lazy(() => import("@/pages/my-tasks"));
+const ProfilePage = lazy(() => import("@/pages/profile"));
 
 export default function App() {
   return (

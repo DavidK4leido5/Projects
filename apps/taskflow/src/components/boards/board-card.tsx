@@ -32,6 +32,7 @@ import { BOARD_KIND_LABEL, formatUpdatedAgo } from "./board-display";
 
 interface BoardActionsProps {
   board: Board;
+  pending?: boolean;
   onPinToggle?: (boardId: string) => void;
   onRenameRequest?: () => void;
   onToggleArchive?: (boardId: string) => void;
@@ -40,6 +41,7 @@ interface BoardActionsProps {
 
 function BoardActionsMenu({
   board,
+  pending,
   onPinToggle,
   onRenameRequest,
   onToggleArchive,
@@ -53,6 +55,7 @@ function BoardActionsMenu({
             type="button"
             variant="ghost"
             size="icon-sm"
+            disabled={pending}
             className="max-sm:size-11 -mr-1 -mt-1 text-muted-foreground hover:text-foreground aria-expanded:bg-muted"
             aria-label={"Actions for " + board.name}
           />
@@ -61,7 +64,11 @@ function BoardActionsMenu({
         <MoreHorizontal className="size-4" aria-hidden="true" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-44">
-        <DropdownMenuItem className="text-[13px]" onClick={() => onPinToggle?.(board.id)}>
+        <DropdownMenuItem
+          className="text-[13px]"
+          disabled={pending}
+          onClick={() => onPinToggle?.(board.id)}
+        >
           {board.pinned ? (
             <PinOff className="size-3.5" aria-hidden="true" />
           ) : (
@@ -70,13 +77,17 @@ function BoardActionsMenu({
           {board.pinned ? "Unpin board" : "Pin board"}
         </DropdownMenuItem>
         {onRenameRequest ? (
-          <DropdownMenuItem className="text-[13px]" onClick={onRenameRequest}>
+          <DropdownMenuItem className="text-[13px]" disabled={pending} onClick={onRenameRequest}>
             <Pencil className="size-3.5" aria-hidden="true" />
             Rename
           </DropdownMenuItem>
         ) : null}
         <DropdownMenuSeparator />
-        <DropdownMenuItem className="text-[13px]" onClick={() => onToggleArchive?.(board.id)}>
+        <DropdownMenuItem
+          className="text-[13px]"
+          disabled={pending}
+          onClick={() => onToggleArchive?.(board.id)}
+        >
           {board.archived ? (
             <ArchiveRestore className="size-3.5" aria-hidden="true" />
           ) : (
@@ -86,6 +97,7 @@ function BoardActionsMenu({
         </DropdownMenuItem>
         <DropdownMenuItem
           variant="destructive"
+          disabled={pending}
           className="text-[13px]"
           onClick={() => onDelete?.(board.id)}
         >
@@ -118,6 +130,7 @@ function ChecklistProgress({ board, className }: { board: Board; className?: str
 interface BoardCardProps {
   board: Board;
   interactive?: boolean;
+  pending?: boolean;
   onPinToggle?: (boardId: string) => void;
   onRename?: (boardId: string, name: string) => void;
   onToggleArchive?: (boardId: string) => void;
@@ -127,6 +140,7 @@ interface BoardCardProps {
 export function BoardCard({
   board,
   interactive = true,
+  pending = false,
   onPinToggle,
   onRename,
   onToggleArchive,
@@ -210,6 +224,7 @@ export function BoardCard({
             <div className="pointer-events-auto">
               <BoardActionsMenu
                 board={board}
+                pending={pending}
                 onPinToggle={onPinToggle}
                 onRenameRequest={
                   onRename
@@ -284,6 +299,7 @@ export function BoardCard({
 interface BoardRowProps {
   board: Board;
   className?: string;
+  pending?: boolean;
   onPinToggle?: (boardId: string) => void;
   onToggleArchive?: (boardId: string) => void;
   onDelete?: (boardId: string) => void;
@@ -292,6 +308,7 @@ interface BoardRowProps {
 export function BoardRow({
   board,
   className,
+  pending = false,
   onPinToggle,
   onToggleArchive,
   onDelete,
@@ -354,6 +371,7 @@ export function BoardRow({
         <div className="pointer-events-auto">
           <BoardActionsMenu
             board={board}
+            pending={pending}
             onPinToggle={onPinToggle}
             onToggleArchive={onToggleArchive}
             onDelete={onDelete}

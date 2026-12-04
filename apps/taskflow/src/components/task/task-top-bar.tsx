@@ -39,6 +39,7 @@ interface TaskTopBarProps {
   onDuplicate: () => void;
   onCopyLink: () => void;
   onDelete: () => void;
+  pending?: boolean;
 }
 
 function TaskActionsMenu({
@@ -47,12 +48,14 @@ function TaskActionsMenu({
   onDuplicate,
   onCopyLink,
   onDelete,
+  pending,
 }: {
   align?: "start" | "end";
   triggerClassName?: string;
   onDuplicate: () => void;
   onCopyLink: () => void;
   onDelete: () => void;
+  pending?: boolean;
 }) {
   return (
     <DropdownMenu>
@@ -67,7 +70,7 @@ function TaskActionsMenu({
         <Ellipsis className="size-4" aria-hidden="true" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align={align} className="min-w-40">
-        <DropdownMenuItem onClick={onDuplicate}>
+        <DropdownMenuItem onClick={onDuplicate} disabled={pending}>
           <Copy aria-hidden="true" />
           Duplicate
         </DropdownMenuItem>
@@ -76,7 +79,7 @@ function TaskActionsMenu({
           Copy link
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem variant="destructive" onClick={onDelete}>
+        <DropdownMenuItem variant="destructive" onClick={onDelete} disabled={pending}>
           <Trash2 aria-hidden="true" />
           Delete
         </DropdownMenuItem>
@@ -88,13 +91,16 @@ function TaskActionsMenu({
 function TaskStatusSelect({
   status,
   onStatusChange,
+  disabled,
 }: {
   status: TaskStatus;
   onStatusChange: (status: TaskStatus) => void;
+  disabled?: boolean;
 }) {
   return (
     <Select
       value={status}
+      disabled={disabled}
       onValueChange={(value) => {
         if (value) onStatusChange(value);
       }}
@@ -172,6 +178,7 @@ export function TaskTopBar({
   onDuplicate,
   onCopyLink,
   onDelete,
+  pending,
 }: TaskTopBarProps) {
   return (
     <>
@@ -194,6 +201,7 @@ export function TaskTopBar({
             onDuplicate={onDuplicate}
             onCopyLink={onCopyLink}
             onDelete={onDelete}
+            pending={pending}
           />
         </div>
       </header>
@@ -211,13 +219,22 @@ export function TaskTopBar({
           <span className="truncate">{board.name}</span>
         </Link>
         <div className="flex shrink-0 items-center gap-1.5">
-          <TaskStatusSelect status={task.status} onStatusChange={onStatusChange} />
+          <TaskStatusSelect
+            status={task.status}
+            onStatusChange={onStatusChange}
+            disabled={pending}
+          />
           <Separator orientation="vertical" className="mx-1 h-4" />
           <div className="flex items-center gap-0.5">
             <TaskNavButton direction="previous" task={previousTask} boardId={board.id} />
             <TaskNavButton direction="next" task={nextTask} boardId={board.id} />
           </div>
-          <TaskActionsMenu onDuplicate={onDuplicate} onCopyLink={onCopyLink} onDelete={onDelete} />
+          <TaskActionsMenu
+            onDuplicate={onDuplicate}
+            onCopyLink={onCopyLink}
+            onDelete={onDelete}
+            pending={pending}
+          />
         </div>
       </div>
     </>

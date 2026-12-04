@@ -4,37 +4,9 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { currentUser } from "@/lib/data-store";
 import { formatRelativeTime, getAvatarGradient, getInitials } from "@/lib/task-utils";
 import { cn } from "@/lib/utils";
-import type { Member, Task } from "@/types/task";
-
-export interface TaskComment {
-  id: string;
-  author: Member;
-  body: string;
-  createdAt: string;
-}
-
-const SEEDED_COMMENT_BODIES = [
-  "Picked this up. I left a few notes in the description, shout if anything is missing.",
-  "Looks good to me. Can we tighten the scope before the next review?",
-];
-
-/**
- * Local comment thread seeded from the task activity so the demo has content
- * without a comments query.
- *
- * INTEGRATION: replace with the task comments query and drop the seeding.
- */
-export function buildInitialComments(task: Task): TaskComment[] {
-  return task.activity.slice(0, 2).map((entry, index) => ({
-    id: `comment-${entry.id}`,
-    author: entry.actor ?? currentUser,
-    body: SEEDED_COMMENT_BODIES[index % SEEDED_COMMENT_BODIES.length] ?? "Looks good.",
-    createdAt: entry.at,
-  }));
-}
+import type { Member, Task, TaskComment } from "@/types/task";
 
 function CommentAvatar({ member }: { member: Member }) {
   return (
@@ -77,6 +49,7 @@ interface TaskActivityProps {
   task: Task;
   comments: TaskComment[];
   onAddComment: (body: string) => void;
+  pending?: boolean;
 }
 
 /**
@@ -84,7 +57,7 @@ interface TaskActivityProps {
  * bar (bottom offset = bar height + safe area) and returns to normal flow on
  * desktop.
  */
-export function TaskActivity({ task, comments, onAddComment }: TaskActivityProps) {
+export function TaskActivity({ task, comments, onAddComment, pending }: TaskActivityProps) {
   const [draft, setDraft] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -181,9 +154,9 @@ export function TaskActivity({ task, comments, onAddComment }: TaskActivityProps
               <span className="pl-1 text-[10px] text-muted-foreground">
                 Enter to send · Shift+Enter for a new line
               </span>
-              <Button type="submit" size="sm" disabled={draft.trim().length === 0}>
+              <Button type="submit" size="sm" disabled={draft.trim().length === 0 || pending}>
                 <Send className="size-3.5" aria-hidden="true" />
-                Send
+                {pending ? "Sending…" : "Send"}
               </Button>
             </div>
           </form>

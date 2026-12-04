@@ -13,6 +13,7 @@ interface TaskHeroProps {
   total: number;
   onTitleChange: (title: string) => void;
   onStatusChange: (status: TaskStatus) => void;
+  pending?: boolean;
 }
 
 /**
@@ -26,6 +27,7 @@ export function TaskHero({
   total,
   onTitleChange,
   onStatusChange,
+  pending,
 }: TaskHeroProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(task.title);
@@ -76,7 +78,7 @@ export function TaskHero({
               className="h-auto min-w-0 flex-1 basis-56 border-0 bg-transparent px-0 py-0 text-[20px] font-semibold leading-tight tracking-[-0.01em] shadow-none focus-visible:ring-0 md:text-[26px]"
             />
             <div className="flex shrink-0 items-center gap-1.5">
-              <Button type="submit" size="sm" disabled={draft.trim().length === 0}>
+              <Button type="submit" size="sm" disabled={draft.trim().length === 0 || pending}>
                 Save
               </Button>
               <Button type="button" variant="ghost" size="sm" onClick={cancelEditing}>

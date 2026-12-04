@@ -2,7 +2,7 @@ import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
+  useLayoutEffect,
   useMemo,
   useState,
   type ReactNode,
@@ -42,7 +42,7 @@ export function ThemeProvider({
     document.documentElement.style.colorScheme = dark ? "dark" : "light";
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     apply(theme);
 
     if (theme !== "system") return;

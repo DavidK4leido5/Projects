@@ -1,15 +1,14 @@
 import { useSearchParams } from "react-router-dom";
 import { BoardsPage } from "@/components/boards/boards-page";
-import { boards, currentUser, tasks } from "@/lib/data-store";
+import { useWorkspace } from "@/hooks/use-workspace";
 
-// INTEGRATION: replace the mock-data imports below with the workspace data layer.
-// ?new=1 is the only URL state this page reads; the modal opens once on arrival.
 export default function BoardsRoute() {
+  const { boards, tasks, currentUser } = useWorkspace();
   const [searchParams] = useSearchParams();
 
   return (
     <BoardsPage
-      initialBoards={boards}
+      boards={boards}
       tasks={tasks}
       currentUser={currentUser}
       openNewOnLoad={searchParams.get("new") === "1"}

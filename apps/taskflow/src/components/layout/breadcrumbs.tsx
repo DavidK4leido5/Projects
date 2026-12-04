@@ -9,8 +9,10 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb";
-import { getBoardById, getTaskById } from "@/lib/data-store";
+import { useWorkspace } from "@/hooks/use-workspace";
 import { cn } from "@/lib/utils";
+import type { Board } from "@/types/board";
+import type { Task } from "@/types/task";
 
 export interface Crumb {
   label: string;
@@ -21,6 +23,11 @@ export interface RouteMeta {
   title: string;
   backHref?: string;
   crumbs: Crumb[];
+}
+
+interface RouteWorkspace {
+  boards: Board[];
+  tasks: Task[];
 }
 
 function humanize(segment: string): string {
@@ -41,17 +48,17 @@ export function isTaskDetailRoute(pathname: string): boolean {
 }
 
 /** Derives the breadcrumb trail, mobile title and back target from the current pathname. */
-export function getRouteMeta(pathname: string): RouteMeta {
+export function getRouteMeta(pathname: string, workspace?: RouteWorkspace): RouteMeta {
   const segments = pathname.split("/").filter(Boolean);
   const [root, boardId, section, taskId] = segments;
 
   if (root === "boards" && boardId) {
-    const board = getBoardById(boardId);
+    const board = workspace?.boards.find((item) => item.id === boardId);
     const boardName = board?.name ?? humanize(boardId);
     const boardCrumb: Crumb = { label: boardName, href: `/boards/${boardId}` };
 
     if (section === "tasks" && taskId) {
-      const task = getTaskById(taskId);
+      const task = workspace?.tasks.find((item) => item.id === taskId);
       const taskTitle = task?.title ?? humanize(taskId);
       return {
         title: taskTitle,
@@ -78,9 +85,15 @@ export function getRouteMeta(pathname: string): RouteMeta {
   return { title: "Taskflow", crumbs: [{ label: "Taskflow" }] };
 }
 
-export function Breadcrumbs({ className }: { className?: string }) {
+/** Route metadata resolved against the loaded workspace, without touching the old store. */
+export function useRouteMeta(): RouteMeta {
   const pathname = usePathname();
-  const { crumbs } = getRouteMeta(pathname);
+  const { boards, tasks } = useWorkspace();
+  return getRouteMeta(pathname, { boards, tasks });
+}
+
+export function Breadcrumbs({ className }: { className?: string }) {
+  const { crumbs } = useRouteMeta();
 
   return (
     <Breadcrumb className={cn("min-w-0", className)}>

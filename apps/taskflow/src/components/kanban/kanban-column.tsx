@@ -1,7 +1,8 @@
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { MoreHorizontal, Plus } from "lucide-react";
 import { useDroppable } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { StatusIcon } from "@/components/shared/status-icon";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,7 +17,9 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 import { getTaskStatusLabel } from "@/lib/task-utils";
 import type { Task, TaskStatus } from "@/types/task";
-import { SortableTaskCard } from "./task-card";
+
+export const KANBAN_VIRTUALIZATION_THRESHOLD = 40;
+import { SortableTaskCard, TaskCard } from "./task-card";
 
 interface KanbanColumnProps {
   status: TaskStatus;
@@ -46,6 +49,16 @@ export function KanbanColumn({
   const [draft, setDraft] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
   const { setNodeRef } = useDroppable({ id: status, data: { type: "column", status } });
+  const virtualized = tasks.length > KANBAN_VIRTUALIZATION_THRESHOLD;
+  const [scrollElement, setScrollElement] = useState<HTMLDivElement | null>(null);
+  const scrollRef = useCallback((node: HTMLDivElement | null) => setScrollElement(node), []);
+  const virtualizer = useVirtualizer({
+    count: virtualized ? tasks.length : 0,
+    getScrollElement: () => scrollElement,
+    estimateSize: () => 128,
+    gap: 8,
+    overscan: 6,
+  });
 
   function openQuickAdd() {
     setAdding(true);
@@ -141,41 +154,70 @@ export function KanbanColumn({
       ) : null}
 
       <div className="relative min-h-0 flex-1">
-        <ScrollArea className="h-full">
-          <div className="flex flex-col gap-2 px-2.5 pb-4">
-            <SortableContext
-              items={tasks.map((task) => task.id)}
-              strategy={verticalListSortingStrategy}
-            >
-              {tasks.map((task) => (
-                <SortableTaskCard
-                  key={task.id}
-                  task={task}
-                  boardId={boardId}
-                  onActions={onActions}
+        {virtualized ? (
+          <div ref={scrollRef} className="h-full overflow-y-auto overscroll-contain px-2.5">
+            <div className="relative pb-4" style={{ height: virtualizer.getTotalSize() }}>
+              {virtualizer.getVirtualItems().map((virtualItem) => {
+                const task = tasks[virtualItem.index];
+                if (!task) return null;
+                return (
+                  <div
+                    key={task.id}
+                    data-index={virtualItem.index}
+                    ref={virtualizer.measureElement}
+                    className="absolute top-0 right-2.5 left-2.5"
+                    style={{ transform: `translateY(${virtualItem.start}px)` }}
+                  >
+                    <TaskCard task={task} boardId={boardId} onActions={onActions} />
+                  </div>
+                );
+              })}
+              {showGhost ? (
+                <div
+                  aria-hidden="true"
+                  className="absolute right-2.5 left-2.5 h-16 rounded-lg border-2 border-dashed border-foreground/20 bg-background/50"
+                  style={{ top: virtualizer.getTotalSize() + 8 }}
                 />
-              ))}
-            </SortableContext>
-
-            {showGhost ? (
-              <div
-                aria-hidden="true"
-                className="h-16 rounded-lg border-2 border-dashed border-foreground/20 bg-background/50"
-              />
-            ) : null}
-
-            {tasks.length === 0 && !showGhost ? (
-              <button
-                type="button"
-                onClick={openQuickAdd}
-                className="flex h-24 flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-border text-[11px] font-medium text-muted-foreground transition-colors hover:border-foreground/25 hover:text-foreground"
-              >
-                <Plus className="size-4" aria-hidden="true" />
-                Add task
-              </button>
-            ) : null}
+              ) : null}
+            </div>
           </div>
-        </ScrollArea>
+        ) : (
+          <ScrollArea className="h-full">
+            <div className="flex flex-col gap-2 px-2.5 pb-4">
+              <SortableContext
+                items={tasks.map((task) => task.id)}
+                strategy={verticalListSortingStrategy}
+              >
+                {tasks.map((task) => (
+                  <SortableTaskCard
+                    key={task.id}
+                    task={task}
+                    boardId={boardId}
+                    onActions={onActions}
+                  />
+                ))}
+              </SortableContext>
+
+              {showGhost ? (
+                <div
+                  aria-hidden="true"
+                  className="h-16 rounded-lg border-2 border-dashed border-foreground/20 bg-background/50"
+                />
+              ) : null}
+
+              {tasks.length === 0 && !showGhost ? (
+                <button
+                  type="button"
+                  onClick={openQuickAdd}
+                  className="flex h-24 flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-border text-[11px] font-medium text-muted-foreground transition-colors hover:border-foreground/25 hover:text-foreground"
+                >
+                  <Plus className="size-4" aria-hidden="true" />
+                  Add task
+                </button>
+              ) : null}
+            </div>
+          </ScrollArea>
+        )}
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-x-0 bottom-0 h-8 rounded-b-xl bg-gradient-to-t from-muted/80 to-transparent"

@@ -47,3 +47,10 @@ export interface Task {
   createdAt: string;
   activity: ActivityEntry[];
 }
+
+export interface TaskComment {
+  id: string;
+  author: Member;
+  body: string;
+  createdAt: string;
+}

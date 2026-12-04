@@ -27,6 +27,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { getRouteMeta, isTaskDetailRoute } from "./breadcrumbs";
+import { useWorkspace } from "@/hooks/use-workspace";
 import { useCommandMenu } from "./command-menu";
 
 const menuLinks = [
@@ -41,7 +42,8 @@ export function MobileTopBar() {
   const router = useRouter();
   const { setOpen } = useCommandMenu();
   const { theme, setTheme } = useTheme();
-  const { title, backHref } = getRouteMeta(pathname);
+  const { boards, tasks } = useWorkspace();
+  const { title, backHref } = getRouteMeta(pathname, { boards, tasks });
 
   // The task detail page owns its own sticky mobile app bar.
   if (isTaskDetailRoute(pathname)) return null;

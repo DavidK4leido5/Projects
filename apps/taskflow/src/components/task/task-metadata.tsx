@@ -28,7 +28,6 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { AvatarGroup } from "@/components/shared/avatar-group";
 import { PriorityBadge } from "@/components/shared/priority-badge";
-import { labels, members } from "@/lib/data-store";
 import { formatFullDate, getAvatarGradient, getInitials } from "@/lib/task-utils";
 import { priorityStyles, tintStyles } from "@/lib/tone-styles";
 import { cn } from "@/lib/utils";
@@ -38,6 +37,8 @@ import type { Board } from "@/types/board";
 interface TaskMetadataProps {
   task: Task;
   board: Board;
+  labels: TaskLabel[];
+  members: Member[];
   variant: "sidebar" | "accordion";
   onToggleAssignee: (member: Member) => void;
   onPriorityChange: (priority: Priority) => void;
@@ -78,8 +79,9 @@ function AssigneeSummary({ task }: { task: Task }) {
 
 function AssigneesField({
   task,
+  members,
   onToggleAssignee,
-}: Pick<TaskMetadataProps, "task" | "onToggleAssignee">) {
+}: Pick<TaskMetadataProps, "task" | "members" | "onToggleAssignee">) {
   return (
     <Popover>
       <PopoverTrigger
@@ -238,7 +240,11 @@ function LabelChip({ label }: { label: TaskLabel }) {
   );
 }
 
-function LabelsField({ task, onToggleLabel }: Pick<TaskMetadataProps, "task" | "onToggleLabel">) {
+function LabelsField({
+  task,
+  labels,
+  onToggleLabel,
+}: Pick<TaskMetadataProps, "task" | "labels" | "onToggleLabel">) {
   return (
     <Popover>
       <PopoverTrigger
@@ -302,7 +308,11 @@ function DetailsFields(props: TaskMetadataProps) {
   return (
     <>
       <MetadataRow label="Assignees">
-        <AssigneesField task={props.task} onToggleAssignee={props.onToggleAssignee} />
+        <AssigneesField
+          task={props.task}
+          members={props.members}
+          onToggleAssignee={props.onToggleAssignee}
+        />
       </MetadataRow>
       <MetadataRow label="Priority">
         <PriorityField priority={props.task.priority} onPriorityChange={props.onPriorityChange} />
@@ -311,7 +321,7 @@ function DetailsFields(props: TaskMetadataProps) {
         <DueDateField dueDate={props.task.dueDate} onDueDateChange={props.onDueDateChange} />
       </MetadataRow>
       <MetadataRow label="Labels">
-        <LabelsField task={props.task} onToggleLabel={props.onToggleLabel} />
+        <LabelsField task={props.task} labels={props.labels} onToggleLabel={props.onToggleLabel} />
       </MetadataRow>
       <MetadataRow label="Created">
         <span className="inline-flex h-7 items-center px-1 text-[12px] text-muted-foreground">
@@ -367,7 +377,11 @@ export function TaskMetadata(props: TaskMetadataProps) {
         className="rounded-xl border border-border/70 bg-card"
       >
         <AccordionRow value="assignees" title="Assignees">
-          <AssigneesField task={props.task} onToggleAssignee={props.onToggleAssignee} />
+          <AssigneesField
+            task={props.task}
+            members={props.members}
+            onToggleAssignee={props.onToggleAssignee}
+          />
         </AccordionRow>
         <AccordionRow value="priority" title="Priority">
           <PriorityField priority={props.task.priority} onPriorityChange={props.onPriorityChange} />
@@ -376,7 +390,11 @@ export function TaskMetadata(props: TaskMetadataProps) {
           <DueDateField dueDate={props.task.dueDate} onDueDateChange={props.onDueDateChange} />
         </AccordionRow>
         <AccordionRow value="labels" title="Labels">
-          <LabelsField task={props.task} onToggleLabel={props.onToggleLabel} />
+          <LabelsField
+            task={props.task}
+            labels={props.labels}
+            onToggleLabel={props.onToggleLabel}
+          />
         </AccordionRow>
         <AccordionRow value="more" title="Created & board">
           <div className="space-y-1.5">

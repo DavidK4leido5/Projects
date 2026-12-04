@@ -78,7 +78,14 @@ Local development uses the Go API (`VITE_API_URL`). The Vercel production projec
 
 ## Data flow
 
-`AuthGate` owns the Supabase session. After sign-in, it loads `/api/bootstrap` into the live data store, then renders the routed app. Page mutations call the API and keep optimistic local state.
+`AuthGate` owns the Supabase session. After sign-in, a Suspense boundary loads the workspace query through TanStack Query, then renders the routed app.
+
+- TanStack Query caches the workspace with a 30 second stale time and invalidates it after mutations and Realtime events.
+- Supabase Realtime subscribes to the `taskflow` tables and invalidates active queries when another session changes data.
+- Route pages and the desktop Kanban board are lazy loaded. Suspense skeletons and an ErrorBoundary cover query and render failures.
+- Fetching is done through `useSuspenseQuery`; there is no fetch inside `useEffect`.
+- Mutations use TanStack `useMutation`, with pending states disabling controls and invalidating the workspace on success.
+- Kanban columns virtualize above 40 tasks using TanStack Virtual. Drag is available in normal columns and into virtualized columns; dragging out of or reordering inside a virtualized column is disabled.
 
 Task progress stays derived from checklist completion. The progress ring, card bars, status stepper, and board progress all read from the same derived value.
 

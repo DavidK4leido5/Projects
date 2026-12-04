@@ -4,11 +4,16 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
-import { currentUser, workspace } from "@/lib/data-store";
+import { useWorkspace } from "@/hooks/use-workspace";
 import { getAvatarGradient, getInitials } from "@/lib/task-utils";
 import { cn } from "@/lib/utils";
 
+const workspaceName = "Taskflow";
+const workspaceLabel = "Northstar Studio";
+
 export default function ProfilePage() {
+  const { currentUser } = useWorkspace();
+
   return (
     <section className="flex w-full flex-1 flex-col gap-4">
       <header>
@@ -28,7 +33,7 @@ export default function ProfilePage() {
         </Avatar>
         <div className="min-w-0">
           <p className="truncate text-[13px] font-medium text-foreground">{currentUser.name}</p>
-          <p className="truncate text-[11px] text-muted-foreground">{workspace.label}</p>
+          <p className="truncate text-[11px] text-muted-foreground">{workspaceLabel}</p>
         </div>
         <Badge
           variant="secondary"
@@ -50,10 +55,10 @@ export default function ProfilePage() {
         <div className="flex items-center justify-between gap-3 border-b border-border/60 px-4 py-3">
           <div className="min-w-0">
             <p className="text-[12.5px] font-medium text-foreground">Workspace</p>
-            <p className="truncate text-[11px] text-muted-foreground">{workspace.label}</p>
+            <p className="truncate text-[11px] text-muted-foreground">{workspaceLabel}</p>
           </div>
           <Badge variant="outline" className="h-5 shrink-0 rounded-full px-2 text-[10px]">
-            {workspace.name}
+            {workspaceName}
           </Badge>
         </div>
 
@@ -62,7 +67,6 @@ export default function ProfilePage() {
             <p className="text-[12.5px] font-medium text-foreground">Sign out</p>
             <p className="text-[11px] text-muted-foreground">End this demo session.</p>
           </div>
-          {/* INTEGRATION: replace the toast with the real sign-out action. */}
           <Button
             variant="outline"
             size="sm"

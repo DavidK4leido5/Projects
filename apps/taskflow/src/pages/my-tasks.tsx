@@ -2,24 +2,10 @@ import { Link } from "@/components/shared/app-link";
 import { CalendarClock, CircleDashed, ListChecks, TriangleAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/shared/empty-state";
-import { boards, currentUser, getBoardById, tasks } from "@/lib/data-store";
+import { useWorkspace } from "@/hooks/use-workspace";
 import { formatDueDate, getInitials, isDueToday, isOverdue } from "@/lib/task-utils";
 import { statusStyles } from "@/lib/tone-styles";
 import { cn } from "@/lib/utils";
-
-const now = new Date();
-
-const myTasks = tasks
-  .filter((task) => task.assignees.some((member) => member.id === currentUser.id))
-  .sort(
-    (a, b) =>
-      new Date(a.dueDate ?? "9999-12-31").getTime() - new Date(b.dueDate ?? "9999-12-31").getTime(),
-  );
-
-const openTasks = myTasks.filter((task) => task.status !== "done");
-const dueToday = openTasks.filter((task) => isDueToday(task, now)).length;
-const overdue = openTasks.filter((task) => isOverdue(task, now)).length;
-const inProgress = openTasks.filter((task) => task.status === "in_progress").length;
 
 interface StatProps {
   icon: typeof CalendarClock;
@@ -43,6 +29,21 @@ function Stat({ icon: Icon, label, value, tone }: StatProps) {
 }
 
 export default function MyTasksPage() {
+  const { boards, tasks, currentUser } = useWorkspace();
+  const now = new Date();
+  const boardsById = new Map(boards.map((board) => [board.id, board]));
+  const myTasks = tasks
+    .filter((task) => task.assignees.some((member) => member.id === currentUser.id))
+    .sort(
+      (a, b) =>
+        new Date(a.dueDate ?? "9999-12-31").getTime() -
+        new Date(b.dueDate ?? "9999-12-31").getTime(),
+    );
+  const openTasks = myTasks.filter((task) => task.status !== "done");
+  const dueToday = openTasks.filter((task) => isDueToday(task, now)).length;
+  const overdue = openTasks.filter((task) => isOverdue(task, now)).length;
+  const inProgress = openTasks.filter((task) => task.status === "in_progress").length;
+
   return (
     <section className="flex w-full flex-1 flex-col gap-4">
       <header className="flex flex-wrap items-end justify-between gap-2">
@@ -99,7 +100,7 @@ export default function MyTasksPage() {
         ) : (
           <div className="flex flex-col gap-1.5">
             {openTasks.slice(0, 6).map((task) => {
-              const board = getBoardById(task.boardId);
+              const board = boardsById.get(task.boardId);
               const overdueTask = isOverdue(task, now);
               const dueTodayTask = isDueToday(task, now);
               return (

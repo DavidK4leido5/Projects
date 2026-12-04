@@ -20,7 +20,7 @@ import {
   CommandSeparator,
 } from "@/components/ui/command";
 import { getBoardIcon } from "@/lib/icon-map";
-import { boards } from "@/lib/data-store";
+import { useWorkspace } from "@/hooks/use-workspace";
 import { tintStyles } from "@/lib/tone-styles";
 import { cn } from "@/lib/utils";
 
@@ -47,6 +47,7 @@ const navigationCommands = [
 ];
 
 export function CommandMenuProvider({ children }: { children: ReactNode }) {
+  const { boards } = useWorkspace();
   const [open, setOpen] = useState(false);
   const router = useRouter();
 

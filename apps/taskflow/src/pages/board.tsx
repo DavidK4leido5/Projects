@@ -2,7 +2,6 @@ import { lazy, Suspense, useMemo, useState } from "react";
 import { useParams, useRouter } from "@/lib/navigation";
 import { LayoutGrid, SearchX } from "lucide-react";
 import { toast } from "sonner";
-import { taskflowApi } from "@/lib/api";
 import { BoardHeader } from "@/components/kanban/board-header";
 import { BoardSkeleton } from "@/components/kanban/board-skeleton";
 import { BoardToolbar } from "@/components/kanban/board-toolbar";
@@ -24,33 +23,61 @@ import {
 import { EmptyState } from "@/components/shared/empty-state";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import {
-  getBoardById,
-  getTasksForBoard,
-  currentUser,
-  labels as allLabels,
-  members as allMembers,
-  syncStore,
-} from "@/lib/data-store";
+  useAddChecklistItem,
+  useCreateTask,
+  useDeleteTask,
+  useSetTaskAssignees,
+  useSetTaskLabels,
+  useUpdateBoard,
+  useUpdateTask,
+  useWorkspace,
+} from "@/hooks/use-workspace";
 import type { Task, TaskStatus } from "@/types/task";
 
 const KanbanBoard = lazy(() =>
   import("@/components/kanban/kanban-board").then((module) => ({ default: module.KanbanBoard })),
 );
 
-function newId(prefix: string): string {
-  if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
-  return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+interface PendingMove {
+  taskId: string;
+  status: TaskStatus;
+  index: number;
+}
+
+function applyPendingMove(tasks: Task[], move: PendingMove | null): Task[] {
+  if (!move) return tasks;
+  const task = tasks.find((item) => item.id === move.taskId);
+  if (!task || task.status === move.status) return tasks;
+
+  const rest = tasks.filter((item) => item.id !== move.taskId);
+  const destination = rest.filter((item) => item.status === move.status);
+  const moved: Task = { ...task, status: move.status };
+  const insertAt = Math.max(0, Math.min(move.index, destination.length));
+
+  if (insertAt >= destination.length) {
+    const last = destination[destination.length - 1];
+    if (!last) return [...rest, moved];
+    const lastIndex = rest.findIndex((item) => item.id === last.id);
+    return [...rest.slice(0, lastIndex + 1), moved, ...rest.slice(lastIndex + 1)];
+  }
+
+  const anchor = destination[insertAt];
+  if (!anchor) return [...rest, moved];
+  const anchorIndex = rest.findIndex((item) => item.id === anchor.id);
+  return [...rest.slice(0, anchorIndex), moved, ...rest.slice(anchorIndex)];
 }
 
 export default function BoardPage() {
   const params = useParams<{ boardId: string }>();
   const router = useRouter();
   const boardId = params.boardId;
-  const board = getBoardById(boardId);
+  const { boards, tasks: workspaceTasks, labels, members, currentUser } = useWorkspace();
+  const board = boards.find((item) => item.id === boardId);
+  const boardTasks = useMemo(
+    () => workspaceTasks.filter((task) => task.boardId === boardId),
+    [boardId, workspaceTasks],
+  );
 
-  // INTEGRATION: seed local state from getTasksForBoard + a server read, then keep
-  // optimistic updates here and revalidate after every mutation callback.
-  const [tasks, setTasks] = useState<Task[]>(() => getTasksForBoard(boardId));
   const [view, setView] = useState<BoardView | null>(null);
   const [filters, setFilters] = useState<BoardFilters>(EMPTY_BOARD_FILTERS);
   const [search, setSearch] = useState("");
@@ -60,20 +87,30 @@ export default function BoardPage() {
   const [newTaskOpen, setNewTaskOpen] = useState(false);
   const [newTaskStatus, setNewTaskStatus] = useState<TaskStatus>("todo");
   const [actionsTaskId, setActionsTaskId] = useState<string | null>(null);
+  const [pendingMove, setPendingMove] = useState<PendingMove | null>(null);
   const isDesktop = useMediaQuery("(min-width: 1024px)");
-  // Board view is the default on every breakpoint; on mobile it becomes the
-  // single-status scroll-snap column with status pill tabs. List stays one
-  // toggle away on both.
-  const currentView: BoardView = view ?? "board";
 
+  const createTask = useCreateTask();
+  const updateTask = useUpdateTask();
+  const deleteTask = useDeleteTask();
+  const addChecklistItem = useAddChecklistItem();
+  const setTaskLabels = useSetTaskLabels();
+  const setTaskAssignees = useSetTaskAssignees();
+  const updateBoard = useUpdateBoard();
+
+  const currentView: BoardView = view ?? "board";
+  const movedTasks = useMemo(
+    () => applyPendingMove(boardTasks, pendingMove),
+    [boardTasks, pendingMove],
+  );
   const visibleTasks = useMemo(
-    () => sortTasks(filterTasks(tasks, filters, search), sort),
-    [tasks, filters, search, sort],
+    () => sortTasks(filterTasks(movedTasks, filters, search), sort),
+    [filters, movedTasks, search, sort],
   );
   const isFiltered = hasActiveFilters(filters, search);
   const showEmptyResults = visibleTasks.length === 0 && isFiltered;
   const actionsTask = actionsTaskId
-    ? (tasks.find((task) => task.id === actionsTaskId) ?? null)
+    ? (movedTasks.find((task) => task.id === actionsTaskId) ?? null)
     : null;
 
   function resetFilters() {
@@ -86,33 +123,9 @@ export default function BoardPage() {
     setNewTaskOpen(true);
   }
 
-  function buildTask(values: NewTaskValues): Task {
-    return {
-      id: newId("task"),
-      boardId,
-      title: values.title,
-      subtitle: values.subtitle,
-      description: values.description,
-      status: values.status,
-      priority: values.priority,
-      assignees: allMembers.filter((member) => values.assigneeIds.includes(member.id)),
-      labels: allLabels.filter((label) => values.labelIds.includes(label.id)),
-      dueDate: values.dueDate,
-      checklist: values.checklist.map((item) => ({
-        id: newId("check"),
-        label: item.label,
-        completed: item.completed,
-      })),
-      commentsCount: 0,
-      attachmentsCount: 0,
-      createdAt: new Date().toISOString(),
-      activity: [],
-    };
-  }
-
   async function handleCreateTask(values: NewTaskValues) {
     try {
-      const { task: created } = await taskflowApi.createTask({
+      const { task: created } = await createTask.mutateAsync({
         boardId,
         title: values.title,
         subtitle: values.subtitle,
@@ -122,31 +135,17 @@ export default function BoardPage() {
         dueAt: values.dueDate ? values.dueDate + "T12:00:00.000Z" : null,
       });
 
-      const checklist = [];
       for (const item of values.checklist) {
-        const response = await taskflowApi.addChecklistItem(created.id, item.label);
-        checklist.push({
-          id: response.item.id,
-          label: response.item.label,
-          completed: response.item.completed,
-        });
+        await addChecklistItem.mutateAsync({ taskId: created.id, label: item.label });
       }
       if (values.labelIds.length > 0) {
-        await taskflowApi.setTaskLabels(created.id, values.labelIds);
+        await setTaskLabels.mutateAsync({ taskId: created.id, labelIds: values.labelIds });
       }
       if (values.assigneeIds.length > 0) {
-        await taskflowApi.setTaskAssignees(created.id, values.assigneeIds);
+        await setTaskAssignees.mutateAsync({ taskId: created.id, userIds: values.assigneeIds });
       }
 
-      const task: Task = {
-        ...buildTask(values),
-        id: created.id,
-        createdAt: created.createdAt,
-        checklist,
-      };
-      setTasks((previous) => [...previous, task]);
       toast.success("Task created");
-      void syncStore();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not create the task");
     }
@@ -154,109 +153,71 @@ export default function BoardPage() {
 
   async function handleQuickAdd(status: TaskStatus, title: string) {
     try {
-      const { task: created } = await taskflowApi.createTask({
+      await createTask.mutateAsync({
         boardId,
         title,
         status,
         priority: "medium",
       });
-      void syncStore();
-      setTasks((previous) => [
-        ...previous,
-        {
-          ...buildTask({
-            title,
-            status,
-            priority: "medium",
-            assigneeIds: [],
-            labelIds: [],
-            checklist: [],
-          }),
-          id: created.id,
-          createdAt: created.createdAt,
-        },
-      ]);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not add the task");
     }
   }
 
   function handleMoveTask(taskId: string, status: TaskStatus, index: number) {
-    void taskflowApi
-      .updateTask(taskId, { status })
-      .catch(() => toast.error("Could not move the task"));
-    setTasks((previous) => {
-      const task = previous.find((item) => item.id === taskId);
-      if (!task) return previous;
-      const rest = previous.filter((item) => item.id !== taskId);
-      const destination = rest.filter((item) => item.status === status);
-      const insertAt = Math.max(0, Math.min(index, destination.length));
-      const moved: Task = { ...task, status };
-
-      if (insertAt >= destination.length) {
-        const last = destination[destination.length - 1];
-        if (!last) return [...rest, moved];
-        const lastIndex = rest.findIndex((item) => item.id === last.id);
-        return [...rest.slice(0, lastIndex + 1), moved, ...rest.slice(lastIndex + 1)];
-      }
-
-      const anchor = destination[insertAt];
-      if (!anchor) return [...rest, moved];
-      const anchorIndex = rest.findIndex((item) => item.id === anchor.id);
-      return [...rest.slice(0, anchorIndex), moved, ...rest.slice(anchorIndex)];
-    });
+    setPendingMove({ taskId, status, index });
+    updateTask.mutate(
+      { id: taskId, input: { status } },
+      {
+        onError: (error) => {
+          setPendingMove(null);
+          toast.error(error instanceof Error ? error.message : "Could not move the task");
+        },
+        onSettled: () => setPendingMove(null),
+      },
+    );
   }
 
   function handleUpdateTask(taskId: string, changes: TaskChanges) {
     if (changes.status) {
-      void taskflowApi
-        .updateTask(taskId, { status: changes.status })
-        .catch(() => toast.error("Could not update the task"));
+      updateTask.mutate(
+        { id: taskId, input: { status: changes.status } },
+        { onError: () => toast.error("Could not update the task") },
+      );
     }
     if (changes.priority) {
-      void taskflowApi
-        .updateTask(taskId, { priority: changes.priority })
-        .catch(() => toast.error("Could not update the task"));
+      updateTask.mutate(
+        { id: taskId, input: { priority: changes.priority } },
+        { onError: () => toast.error("Could not update the task") },
+      );
     }
     if (changes.assigneeIds) {
-      void taskflowApi
-        .setTaskAssignees(taskId, changes.assigneeIds)
-        .catch(() => toast.error("Could not update assignees"));
+      setTaskAssignees.mutate(
+        { taskId, userIds: changes.assigneeIds },
+        { onError: () => toast.error("Could not update assignees") },
+      );
     }
-    setTasks((previous) => {
-      const task = previous.find((item) => item.id === taskId);
-      if (!task) return previous;
-      const nextTask: Task = { ...task };
-      if (changes.priority) nextTask.priority = changes.priority;
-      if (changes.assigneeIds) {
-        const ids = changes.assigneeIds;
-        nextTask.assignees = allMembers.filter((member) => ids.includes(member.id));
-      }
-      if (changes.status && changes.status !== task.status) {
-        nextTask.status = changes.status;
-        return [...previous.filter((item) => item.id !== taskId), nextTask];
-      }
-      return previous.map((item) => (item.id === taskId ? nextTask : item));
-    });
   }
 
   function handleDeleteTask(taskId: string) {
-    setTasks((previous) => previous.filter((task) => task.id !== taskId));
-    void taskflowApi
-      .deleteTask(taskId)
-      .then(() => toast.success("Task deleted"))
-      .catch(() => toast.error("Could not delete the task"));
+    deleteTask.mutate(taskId, {
+      onSuccess: () => toast.success("Task deleted"),
+      onError: () => toast.error("Could not delete the task"),
+    });
   }
 
   function handleBoardAction(action: BoardMenuAction) {
     if (action === "archive") {
-      void taskflowApi
-        .updateBoard(boardId, { archived: true })
-        .then(() => {
-          toast.success("Board archived");
-          router.push("/boards");
-        })
-        .catch(() => toast.error("Could not archive the board"));
+      updateBoard.mutate(
+        { id: boardId, input: { archived: true } },
+        {
+          onSuccess: () => {
+            toast.success("Board archived");
+            router.push("/boards");
+          },
+          onError: () => toast.error("Could not archive the board"),
+        },
+      );
       return;
     }
     toast.info("That board setting is not wired up yet");
@@ -336,8 +297,8 @@ export default function BoardPage() {
         onSearchChange={setSearch}
         filters={filters}
         onFiltersChange={setFilters}
-        members={board.members}
-        labels={allLabels}
+        members={members}
+        labels={labels}
       />
 
       <div className="hidden min-h-0 flex-1 flex-col gap-3 lg:flex">
@@ -358,8 +319,8 @@ export default function BoardPage() {
               onSortChange={setSort}
               group={group}
               onGroupChange={setGroup}
-              members={board.members}
-              labels={allLabels}
+              members={members}
+              labels={labels}
               onNewTask={() => openNewTask()}
             />
           }
@@ -426,14 +387,14 @@ export default function BoardPage() {
         open={newTaskOpen}
         onOpenChange={setNewTaskOpen}
         defaultStatus={newTaskStatus}
-        members={board.members}
-        labels={allLabels}
+        members={members}
+        labels={labels}
         onCreateTask={handleCreateTask}
       />
 
       <TaskActionsDrawer
         task={actionsTask}
-        members={board.members}
+        members={members}
         open={Boolean(actionsTask)}
         onOpenChange={(open) => {
           if (!open) setActionsTaskId(null);
