@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: taskflow-api
+    runtime: docker
+    plan: free
+    region: singapore
+    rootDir: apps/taskflow-api
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        value: https://pjtrepzqnhdqzepmnlim.supabase.co
+      - key: SUPABASE_JWT_SECRET
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: APP_URL
+        sync: false
+      - key: RUN_WORKERS
+        value: "true"
+      - key: POLL_INTERVAL
+        value: "1s"
+      - key: MAX_RETRIES
+        value: "5"
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false

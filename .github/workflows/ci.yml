@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   verify:
-    name: Verify Dalorro and SwiftCart
+    name: Verify Dalorro, SwiftCart, and Taskflow
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -58,6 +58,12 @@ jobs:
           node-version: 24
           cache: pnpm
 
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/taskflow-api/go.mod
+          cache-dependency-path: apps/taskflow-api/go.sum
+
       - name: Install
         run: pnpm install --frozen-lockfile
 
@@ -70,8 +76,20 @@ jobs:
       - name: Format check
         run: pnpm format:check
 
+      - name: Check Go formatting
+        run: test -z "$(gofmt -l apps/taskflow-api)"
+
       - name: Unit tests
         run: pnpm --filter @repo/spendwise test
+
+      - name: Test Taskflow API
+        run: pnpm --filter @repo/taskflow-api test
+
+      - name: Build Taskflow API
+        run: pnpm --filter @repo/taskflow-api build
+
+      - name: Build Taskflow web
+        run: pnpm --filter @repo/taskflow build
 
       - name: Build Dalorro
         run: pnpm --filter @repo/spendwise build

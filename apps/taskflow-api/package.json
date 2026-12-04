@@ -1,0 +1,13 @@
+{
+  "name": "@repo/taskflow-api",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "go run ./cmd/server",
+    "build": "go build -o dist/taskflow-api ./cmd/server",
+    "start": "./dist/taskflow-api",
+    "test": "go test ./...",
+    "typecheck": "go vet ./...",
+    "tidy": "go mod tidy"
+  }
+}

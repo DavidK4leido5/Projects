@@ -10,6 +10,7 @@
         "OBJECT_STORAGE_*",
         "AWS_*",
         "NEXT_PUBLIC_*",
+        "VITE_*",
         "NEON_*",
         "CLOUDINARY_*"
       ]

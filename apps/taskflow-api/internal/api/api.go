@@ -1,0 +1,343 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/mail"
+	"strings"
+	"time"
+
+	"github.com/davidk4leido5/taskflow-api/internal/auth"
+	"github.com/davidk4leido5/taskflow-api/internal/config"
+	"github.com/davidk4leido5/taskflow-api/internal/model"
+	"github.com/davidk4leido5/taskflow-api/internal/store"
+)
+
+type API struct {
+	store  *store.Store
+	auth   *auth.Authenticator
+	config config.Config
+	logger *slog.Logger
+}
+
+func New(storeClient *store.Store, authenticator *auth.Authenticator, cfg config.Config, logger *slog.Logger) *API {
+	return &API{store: storeClient, auth: authenticator, config: cfg, logger: logger}
+}
+
+func (a *API) Router() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", a.health)
+	mux.HandleFunc("GET /readyz", a.health)
+	mux.Handle("GET /api/me", a.requireUser(http.HandlerFunc(a.me)))
+	mux.Handle("GET /api/tasks", a.requireUser(http.HandlerFunc(a.listTasks)))
+	mux.Handle("POST /api/tasks", a.requireUser(http.HandlerFunc(a.createTask)))
+	mux.Handle("PATCH /api/tasks/{id}", a.requireUser(http.HandlerFunc(a.patchTask)))
+	mux.Handle("DELETE /api/tasks/{id}", a.requireUser(http.HandlerFunc(a.deleteTask)))
+	return a.cors(mux)
+}
+
+type contextKey string
+
+const userKey contextKey = "taskflow.user"
+
+func (a *API) requireUser(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		header := r.Header.Get("Authorization")
+		user, err := a.auth.Verify(header)
+		if err != nil {
+			writeError(w, http.StatusUnauthorized, err.Error())
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userKey, user)))
+	})
+}
+
+func (a *API) cors(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origin := r.Header.Get("Origin")
+		if origin != "" && a.allowedOrigin(origin) {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Set("Vary", "Origin")
+			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
+			w.Header().Set("Access-Control-Max-Age", "600")
+		}
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (a *API) allowedOrigin(origin string) bool {
+	for _, allowed := range a.config.CORSOrigins {
+		if allowed == "*" || allowed == origin {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *API) health(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	if err := a.store.Ping(ctx); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "database unavailable")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (a *API) me(w http.ResponseWriter, r *http.Request) {
+	user, _ := r.Context().Value(userKey).(auth.User)
+	writeJSON(w, http.StatusOK, map[string]any{"user": user})
+}
+
+func (a *API) listTasks(w http.ResponseWriter, r *http.Request) {
+	tasks, err := a.store.ListTasks(r.Context())
+	if err != nil {
+		a.logger.Error("list tasks", "error", err)
+		writeError(w, http.StatusInternalServerError, "could not load tasks")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"tasks": tasks})
+}
+
+type createTaskRequest struct {
+	Title       string  `json:"title"`
+	Description string  `json:"description"`
+	Status      string  `json:"status"`
+	Priority    string  `json:"priority"`
+	DueAt       *string `json:"dueAt"`
+	NotifyEmail *string `json:"notifyEmail"`
+}
+
+func (a *API) createTask(w http.ResponseWriter, r *http.Request) {
+	user, _ := r.Context().Value(userKey).(auth.User)
+	var request createTaskRequest
+	if err := decodeJSON(r, &request); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	request.Title = strings.TrimSpace(request.Title)
+	if request.Title == "" || len(request.Title) > 200 {
+		writeError(w, http.StatusBadRequest, "title is required and must be 200 characters or fewer")
+		return
+	}
+	if len(request.Description) > 5000 {
+		writeError(w, http.StatusBadRequest, "description is too long")
+		return
+	}
+	if request.Status == "" {
+		request.Status = "todo"
+	}
+	if request.Priority == "" {
+		request.Priority = "medium"
+	}
+	if !validStatus(request.Status) || !validPriority(request.Priority) {
+		writeError(w, http.StatusBadRequest, "invalid status or priority")
+		return
+	}
+	dueAt, err := parseDueAt(request.DueAt)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	notifyEmail, err := parseEmail(request.NotifyEmail)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	task, err := a.store.CreateTask(r.Context(), model.Task{
+		Title:          request.Title,
+		Description:    strings.TrimSpace(request.Description),
+		Status:         request.Status,
+		Priority:       request.Priority,
+		DueAt:          dueAt,
+		NotifyEmail:    notifyEmail,
+		CreatedBy:      user.ID,
+		CreatedByEmail: user.Email,
+	})
+	if err != nil {
+		a.logger.Error("create task", "error", err)
+		writeError(w, http.StatusInternalServerError, "could not create task")
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"task": task})
+}
+
+type nullableString struct {
+	Set   bool
+	Value *string
+}
+
+func (n *nullableString) UnmarshalJSON(data []byte) error {
+	n.Set = true
+	if string(data) == "null" {
+		n.Value = nil
+		return nil
+	}
+	var value string
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	n.Value = &value
+	return nil
+}
+
+type patchTaskRequest struct {
+	Title       *string        `json:"title"`
+	Description *string        `json:"description"`
+	Status      *string        `json:"status"`
+	Priority    *string        `json:"priority"`
+	DueAt       nullableString `json:"dueAt"`
+	NotifyEmail nullableString `json:"notifyEmail"`
+}
+
+func (a *API) patchTask(w http.ResponseWriter, r *http.Request) {
+	user, _ := r.Context().Value(userKey).(auth.User)
+	id := r.PathValue("id")
+	if id == "" {
+		writeError(w, http.StatusBadRequest, "missing task id")
+		return
+	}
+	var request patchTaskRequest
+	if err := decodeJSON(r, &request); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	patch := store.TaskPatch{
+		Title:       request.Title,
+		Description: request.Description,
+		Status:      request.Status,
+		Priority:    request.Priority,
+	}
+	if patch.Title != nil {
+		trimmed := strings.TrimSpace(*patch.Title)
+		if trimmed == "" || len(trimmed) > 200 {
+			writeError(w, http.StatusBadRequest, "title is required and must be 200 characters or fewer")
+			return
+		}
+		patch.Title = &trimmed
+	}
+	if patch.Status != nil && !validStatus(*patch.Status) {
+		writeError(w, http.StatusBadRequest, "invalid status")
+		return
+	}
+	if patch.Priority != nil && !validPriority(*patch.Priority) {
+		writeError(w, http.StatusBadRequest, "invalid priority")
+		return
+	}
+	if request.DueAt.Set {
+		if request.DueAt.Value == nil || strings.TrimSpace(*request.DueAt.Value) == "" {
+			patch.ClearDue = true
+		} else {
+			value := strings.TrimSpace(*request.DueAt.Value)
+			if _, err := time.Parse(time.RFC3339, value); err != nil {
+				writeError(w, http.StatusBadRequest, "dueAt must be an RFC3339 timestamp")
+				return
+			}
+			patch.DueAt = &value
+		}
+	}
+	if request.NotifyEmail.Set {
+		if request.NotifyEmail.Value == nil || strings.TrimSpace(*request.NotifyEmail.Value) == "" {
+			patch.ClearNotify = true
+		} else {
+			value := strings.TrimSpace(*request.NotifyEmail.Value)
+			if _, err := mail.ParseAddress(value); err != nil {
+				writeError(w, http.StatusBadRequest, "notifyEmail must be a valid email address")
+				return
+			}
+			patch.NotifyEmail = &value
+		}
+	}
+
+	task, err := a.store.UpdateTask(r.Context(), id, user.ID, patch)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "task not found")
+		return
+	}
+	if errors.Is(err, store.ErrInvalidDueDate) {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err != nil {
+		a.logger.Error("update task", "error", err)
+		writeError(w, http.StatusInternalServerError, "could not update task")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"task": task})
+}
+
+func (a *API) deleteTask(w http.ResponseWriter, r *http.Request) {
+	user, _ := r.Context().Value(userKey).(auth.User)
+	id := r.PathValue("id")
+	if id == "" {
+		writeError(w, http.StatusBadRequest, "missing task id")
+		return
+	}
+	err := a.store.DeleteTask(r.Context(), id, user.ID)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "task not found")
+		return
+	}
+	if err != nil {
+		a.logger.Error("delete task", "error", err)
+		writeError(w, http.StatusInternalServerError, "could not delete task")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func parseDueAt(value *string) (*time.Time, error) {
+	if value == nil || strings.TrimSpace(*value) == "" {
+		return nil, nil
+	}
+	parsed, err := time.Parse(time.RFC3339, strings.TrimSpace(*value))
+	if err != nil {
+		return nil, errors.New("dueAt must be an RFC3339 timestamp")
+	}
+	return &parsed, nil
+}
+
+func parseEmail(value *string) (*string, error) {
+	if value == nil || strings.TrimSpace(*value) == "" {
+		return nil, nil
+	}
+	trimmed := strings.TrimSpace(*value)
+	if _, err := mail.ParseAddress(trimmed); err != nil {
+		return nil, errors.New("notifyEmail must be a valid email address")
+	}
+	return &trimmed, nil
+}
+
+func validStatus(value string) bool {
+	return value == "todo" || value == "in_progress" || value == "done"
+}
+
+func validPriority(value string) bool {
+	return value == "low" || value == "medium" || value == "high"
+}
+
+func decodeJSON(r *http.Request, destination any) error {
+	decoder := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
+	return decoder.Decode(destination)
+}
+
+func writeJSON(w http.ResponseWriter, status int, payload any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(payload)
+}
+
+func writeError(w http.ResponseWriter, status int, message string) {
+	writeJSON(w, status, map[string]string{"error": message})
+}

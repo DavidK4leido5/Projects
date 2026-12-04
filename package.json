@@ -16,7 +16,11 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check": "pnpm lint && pnpm typecheck && pnpm format:check",
-    "spendwise": "pnpm --filter @repo/spendwise dev"
+    "spendwise": "pnpm --filter @repo/spendwise dev",
+    "taskflow": "pnpm --filter @repo/taskflow dev",
+    "taskflow:api": "pnpm --filter @repo/taskflow-api dev",
+    "taskflow:up": "docker compose -f infra/taskflow/docker-compose.yml up --build",
+    "taskflow:down": "docker compose -f infra/taskflow/docker-compose.yml down"
   },
   "devDependencies": {
     "@repo/config": "workspace:*",
