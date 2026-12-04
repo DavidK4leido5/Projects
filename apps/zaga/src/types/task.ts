@@ -1,0 +1,49 @@
+export const TASK_STATUSES = ["backlog", "todo", "in_progress", "in_review", "done"] as const;
+
+export type TaskStatus = (typeof TASK_STATUSES)[number];
+
+export const PRIORITIES = ["low", "medium", "high", "urgent"] as const;
+export type Priority = (typeof PRIORITIES)[number];
+
+export interface ChecklistItem {
+  id: string;
+  label: string;
+  completed: boolean;
+}
+
+export interface Member {
+  id: string;
+  name: string;
+  avatarUrl?: string;
+}
+
+export interface TaskLabel {
+  id: string;
+  name: string;
+  color: string;
+}
+
+export interface ActivityEntry {
+  id: string;
+  text: string;
+  at: string;
+  actor?: Member;
+}
+
+export interface Task {
+  id: string;
+  boardId: string;
+  title: string;
+  subtitle?: string;
+  description?: string;
+  status: TaskStatus;
+  priority: Priority;
+  assignees: Member[];
+  labels: TaskLabel[];
+  dueDate?: string;
+  checklist: ChecklistItem[];
+  commentsCount: number;
+  attachmentsCount: number;
+  createdAt: string;
+  activity: ActivityEntry[];
+}
