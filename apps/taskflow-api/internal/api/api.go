@@ -49,6 +49,7 @@ func (a *API) Router() http.Handler {
 	mux.Handle("GET /api/members", a.requireUser(http.HandlerFunc(a.listWorkspaceMembers)))
 	mux.Handle("PATCH /api/workspace/members/{userId}", a.requireUser(http.HandlerFunc(a.patchWorkspaceMemberRole)))
 	mux.Handle("GET /api/boards/{id}/members", a.requireUser(http.HandlerFunc(a.listBoardMembers)))
+	mux.Handle("GET /api/boards/{id}/member-candidates", a.requireUser(http.HandlerFunc(a.listBoardMemberCandidates)))
 	mux.Handle("POST /api/boards/{id}/members", a.requireUser(http.HandlerFunc(a.addBoardMember)))
 	mux.Handle("DELETE /api/boards/{id}/members/{userId}", a.requireUser(http.HandlerFunc(a.removeBoardMember)))
 	mux.Handle("GET /api/labels", a.requireUser(http.HandlerFunc(a.listLabels)))

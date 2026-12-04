@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { setAuthSession } from "@/lib/api";
 import { useSession } from "@/lib/auth-store";
 import { workspaceKey } from "@/hooks/use-workspace";
@@ -10,6 +10,7 @@ import {
   updateUser,
   type CreateUserInput,
   type UpdateUserInput,
+  type UserQuery,
 } from "@/lib/collab-api";
 
 export const usersKey = ["users"] as const;
@@ -29,14 +30,15 @@ function useUserInvalidator() {
   };
 }
 
-export function useUsers() {
+export function useUsers(query: UserQuery) {
   const session = useRequiredSession();
   return useQuery({
-    queryKey: usersKey,
+    queryKey: [...usersKey, query] as const,
     queryFn: async () => {
       setAuthSession(session);
-      return fetchUsers();
+      return fetchUsers(query);
     },
+    placeholderData: keepPreviousData,
     staleTime: 30_000,
     throwOnError: false,
   });

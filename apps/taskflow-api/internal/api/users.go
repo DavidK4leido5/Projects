@@ -3,24 +3,50 @@ package api
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/davidk4leido5/taskflow-api/internal/permissions"
 	"github.com/davidk4leido5/taskflow-api/internal/store"
 )
 
+func pageParams(r *http.Request, defaultSize int) (int, int) {
+	page, err := strconv.Atoi(r.URL.Query().Get("page"))
+	if err != nil || page < 1 {
+		page = 1
+	}
+	pageSize, err := strconv.Atoi(r.URL.Query().Get("pageSize"))
+	if err != nil || pageSize < 1 {
+		pageSize = defaultSize
+	}
+	if pageSize > 100 {
+		pageSize = 100
+	}
+	return page, pageSize
+}
+
 func (a *API) listUsers(w http.ResponseWriter, r *http.Request) {
 	user := currentUser(r)
 	if !a.authorizeGlobal(w, user, permissions.ActionUserManage, permissions.Resource{}) {
 		return
 	}
-	users, err := a.store.ListUsers(r.Context())
+	page, pageSize := pageParams(r, 10)
+	users, total, err := a.store.ListUsersPage(
+		r.Context(),
+		r.URL.Query().Get("search"),
+		r.URL.Query().Get("role"),
+		r.URL.Query().Get("status"),
+		page,
+		pageSize,
+	)
 	if err != nil {
 		a.logger.Error("list users", "error", err)
 		writeError(w, http.StatusInternalServerError, "could not load users")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"users": users})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"users": users, "total": total, "page": page, "pageSize": pageSize,
+	})
 }
 
 func (a *API) createUser(w http.ResponseWriter, r *http.Request) {

@@ -67,3 +67,14 @@ DATABASE_URL=... SEED_PASSWORD=... go run ./cmd/seed
 ```
 
 The seed creates an admin, two project managers, three users, and three boards only when those accounts or boards do not already exist.
+
+## Paginated user and member endpoints
+
+The admin users table and member pickers are server-paged.
+
+- `GET /api/users?page=1&pageSize=10&search=&role=&status=` returns `{ users, total, page, pageSize }`.
+- `GET /api/members?page=1&pageSize=12&search=` returns active workspace members, `total`, and `activeAdminCount`.
+- `GET /api/boards/{id}/members?page=1&pageSize=12&search=` returns paged board members.
+- `GET /api/boards/{id}/member-candidates?page=1&pageSize=12&search=` returns active non-members; project managers do not receive Admin candidates.
+
+All paged responses include `page`, `pageSize`, `total`, and `hasMore` where applicable.

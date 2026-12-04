@@ -618,6 +618,174 @@ func (s *Store) ListUsers(ctx context.Context) ([]model.UserRow, error) {
 	return users, rows.Err()
 }
 
+func (s *Store) ListUsersPage(ctx context.Context, search, role, status string, page, pageSize int) ([]model.UserRow, int, error) {
+	search = strings.TrimSpace(search)
+	role = strings.ToUpper(strings.TrimSpace(role))
+	status = strings.ToLower(strings.TrimSpace(status))
+	offset := (page - 1) * pageSize
+	rows, err := s.pool.Query(ctx, `
+		with filtered as (
+			select p.user_id, p.email, p.name, p.avatar_url, wm.role, wm.is_active, p.created_at
+			from taskflow.profiles p
+			join taskflow.workspace_members wm on wm.user_id = p.user_id
+			where ($1 = '' or p.name ilike '%' || $1 || '%' or p.email ilike '%' || $1 || '%')
+			  and ($2 = '' or wm.role = $2)
+			  and ($3 = '' or wm.is_active = ($3 = 'active'))
+		),
+		grouped as (
+			select f.user_id, f.email, f.name, f.avatar_url, f.role, f.is_active, f.created_at,
+				coalesce(array_agg(bm.board_id::text) filter (where bm.board_id is not null), '{}') as board_ids,
+				coalesce(array_agg(b.name order by b.name) filter (where b.name is not null), '{}') as board_names,
+				count(*) over()::int as total
+			from filtered f
+			left join taskflow.board_members bm on bm.user_id = f.user_id
+			left join taskflow.boards b on b.id = bm.board_id
+			group by f.user_id, f.email, f.name, f.avatar_url, f.role, f.is_active, f.created_at
+		)
+		select user_id::text, email, name, avatar_url, role, is_active, created_at, board_ids, board_names, total
+		from grouped
+		order by name, email
+		limit $4 offset $5
+	`, search, role, status, pageSize, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	users := make([]model.UserRow, 0)
+	total := 0
+	for rows.Next() {
+		var user model.UserRow
+		if err := rows.Scan(
+			&user.ID, &user.Email, &user.Name, &user.AvatarURL,
+			&user.Role, &user.IsActive, &user.CreatedAt,
+			&user.BoardIDs, &user.BoardNames, &total,
+		); err != nil {
+			return nil, 0, err
+		}
+		if user.Name == "" {
+			user.Name = workspaceName(user.Email)
+		}
+		users = append(users, user)
+	}
+	return users, total, rows.Err()
+}
+
+func (s *Store) ListWorkspaceMembersPage(ctx context.Context, search string, page, pageSize int) ([]model.Profile, int, error) {
+	offset := (page - 1) * pageSize
+	rows, err := s.pool.Query(ctx, `
+		select p.user_id::text, p.email, p.name, p.avatar_url,
+			wm.role, wm.is_active, p.created_at, count(*) over()::int
+		from taskflow.workspace_members wm
+		join taskflow.profiles p on p.user_id = wm.user_id
+		where wm.is_active
+		  and ($1 = '' or p.name ilike '%' || $1 || '%' or p.email ilike '%' || $1 || '%')
+		order by p.name, p.email
+		limit $2 offset $3
+	`, strings.TrimSpace(search), pageSize, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	profiles := make([]model.Profile, 0)
+	total := 0
+	for rows.Next() {
+		var profile model.Profile
+		if err := rows.Scan(
+			&profile.ID, &profile.Email, &profile.Name, &profile.AvatarURL,
+			&profile.Role, &profile.IsActive, &profile.CreatedAt, &total,
+		); err != nil {
+			return nil, 0, err
+		}
+		if profile.Name == "" {
+			profile.Name = workspaceName(profile.Email)
+		}
+		profiles = append(profiles, profile)
+	}
+	return profiles, total, rows.Err()
+}
+
+func (s *Store) ListBoardMembersPage(ctx context.Context, boardID, search string, page, pageSize int) ([]model.BoardMember, int, error) {
+	offset := (page - 1) * pageSize
+	rows, err := s.pool.Query(ctx, `
+		select bm.user_id::text, p.email, p.name, p.avatar_url,
+			wm.role, wm.is_active, bm.added_at, count(*) over()::int
+		from taskflow.board_members bm
+		join taskflow.profiles p on p.user_id = bm.user_id
+		join taskflow.workspace_members wm on wm.user_id = bm.user_id
+		where bm.board_id = $1
+		  and ($2 = '' or p.name ilike '%' || $2 || '%' or p.email ilike '%' || $2 || '%')
+		order by p.name, p.email
+		limit $3 offset $4
+	`, boardID, strings.TrimSpace(search), pageSize, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	members := make([]model.BoardMember, 0)
+	total := 0
+	for rows.Next() {
+		var member model.BoardMember
+		if err := rows.Scan(
+			&member.UserID, &member.Email, &member.Name, &member.AvatarURL,
+			&member.Role, &member.IsActive, &member.AddedAt, &total,
+		); err != nil {
+			return nil, 0, err
+		}
+		if member.Name == "" {
+			member.Name = workspaceName(member.Email)
+		}
+		members = append(members, member)
+	}
+	return members, total, rows.Err()
+}
+
+func (s *Store) ListBoardMemberCandidates(ctx context.Context, boardID, search string, includeAdmins bool, page, pageSize int) ([]model.Profile, int, error) {
+	offset := (page - 1) * pageSize
+	rows, err := s.pool.Query(ctx, `
+		select p.user_id::text, p.email, p.name, p.avatar_url,
+			wm.role, wm.is_active, p.created_at, count(*) over()::int
+		from taskflow.workspace_members wm
+		join taskflow.profiles p on p.user_id = wm.user_id
+		where wm.is_active
+		  and ($1 = '' or p.name ilike '%' || $1 || '%' or p.email ilike '%' || $1 || '%')
+		  and ($2 or wm.role <> 'ADMIN')
+		  and not exists (
+			select 1 from taskflow.board_members bm
+			where bm.board_id = $3 and bm.user_id = wm.user_id
+		  )
+		order by p.name, p.email
+		limit $4 offset $5
+	`, strings.TrimSpace(search), includeAdmins, boardID, pageSize, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	profiles := make([]model.Profile, 0)
+	total := 0
+	for rows.Next() {
+		var profile model.Profile
+		if err := rows.Scan(
+			&profile.ID, &profile.Email, &profile.Name, &profile.AvatarURL,
+			&profile.Role, &profile.IsActive, &profile.CreatedAt, &total,
+		); err != nil {
+			return nil, 0, err
+		}
+		if profile.Name == "" {
+			profile.Name = workspaceName(profile.Email)
+		}
+		profiles = append(profiles, profile)
+	}
+	return profiles, total, rows.Err()
+}
+
+func (s *Store) ActiveAdminCount(ctx context.Context) (int, error) {
+	var count int
+	err := s.pool.QueryRow(ctx, `
+		select count(*) from taskflow.workspace_members where role = 'ADMIN' and is_active
+	`).Scan(&count)
+	return count, err
+}
+
 func (s *Store) CreateUser(ctx context.Context, email, name, password, role string) (model.Profile, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
 	name = strings.TrimSpace(name)

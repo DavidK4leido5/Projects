@@ -1,4 +1,9 @@
-import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQueryClient,
+  useSuspenseQuery,
+} from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import { setAuthSession } from "@/lib/api";
 import { useSession } from "@/lib/auth-store";
@@ -9,10 +14,13 @@ import {
   createTaskAttachment,
   deleteAttachment,
   deleteComment,
+  fetchBoardMemberCandidates,
   fetchBoardMembers,
+  fetchBoardMembersPage,
   fetchTaskAttachments,
   fetchTaskThread,
   fetchWorkspaceMembers,
+  fetchWorkspaceMembersPage,
   markTaskRead,
   removeBoardMember,
   unwatchTask,
@@ -113,6 +121,48 @@ export function useWorkspaceMembers(): Profile[] {
     staleTime: 5 * 60_000,
   });
   return data;
+}
+
+export function useInfiniteWorkspaceMembers(search: string) {
+  const session = useRequiredSession();
+  return useInfiniteQuery({
+    queryKey: [...workspaceMembersKey(session.user.id), "page", search] as const,
+    queryFn: async ({ pageParam }) => {
+      setAuthSession(session);
+      return fetchWorkspaceMembersPage(search, pageParam);
+    },
+    initialPageParam: 1,
+    getNextPageParam: (last) => (last.hasMore ? last.page + 1 : undefined),
+    staleTime: 30_000,
+  });
+}
+
+export function useInfiniteBoardMembers(boardId: string, search: string) {
+  const session = useRequiredSession();
+  return useInfiniteQuery({
+    queryKey: [...boardMembersKey(boardId, session.user.id), "page", search] as const,
+    queryFn: async ({ pageParam }) => {
+      setAuthSession(session);
+      return fetchBoardMembersPage(boardId, search, pageParam);
+    },
+    initialPageParam: 1,
+    getNextPageParam: (last) => (last.hasMore ? last.page + 1 : undefined),
+    staleTime: 30_000,
+  });
+}
+
+export function useInfiniteBoardMemberCandidates(boardId: string, search: string) {
+  const session = useRequiredSession();
+  return useInfiniteQuery({
+    queryKey: [...boardMembersKey(boardId, session.user.id), "candidates", search] as const,
+    queryFn: async ({ pageParam }) => {
+      setAuthSession(session);
+      return fetchBoardMemberCandidates(boardId, search, pageParam);
+    },
+    initialPageParam: 1,
+    getNextPageParam: (last) => (last.hasMore ? last.page + 1 : undefined),
+    staleTime: 30_000,
+  });
 }
 
 export function useCreateComment() {

@@ -1,4 +1,4 @@
-import { Suspense, useMemo, useState } from "react";
+import { useState } from "react";
 import { Loader2, Power, Search, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
@@ -18,7 +18,9 @@ import {
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
-import { useWorkspaceMembers } from "@/hooks/use-collab";
+import { useInfiniteWorkspaceMembers } from "@/hooks/use-collab";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useUpdateUser } from "@/hooks/use-users";
 import { useWorkspace } from "@/hooks/use-workspace";
@@ -141,18 +143,15 @@ function WorkspaceMemberRow({
 function WorkspaceMembersBody() {
   const { currentUser } = useWorkspace();
   const { isAdmin } = usePermissions();
-  const members = useWorkspaceMembers();
   const [search, setSearch] = useState("");
-
-  const adminCount = members.filter((member) => member.role === "ADMIN" && member.isActive).length;
-  const filtered = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    if (!query) return members;
-    return members.filter(
-      (member) =>
-        member.name.toLowerCase().includes(query) || member.email.toLowerCase().includes(query),
-    );
-  }, [members, search]);
+  const debouncedSearch = useDebouncedValue(search, 250);
+  const query = useInfiniteWorkspaceMembers(debouncedSearch);
+  const members = query.data?.pages.flatMap((page) => page.members) ?? [];
+  const total = query.data?.pages[0]?.total ?? 0;
+  const adminCount = query.data?.pages[0]?.activeAdminCount ?? 0;
+  const sentinelRef = useInfiniteScroll(Boolean(query.hasNextPage), () => {
+    if (!query.isFetchingNextPage) void query.fetchNextPage();
+  });
 
   if (!isAdmin) {
     return (
@@ -165,11 +164,24 @@ function WorkspaceMembersBody() {
     );
   }
 
+  if (query.isLoading) return <GlobalMembersSkeleton />;
+
+  if (query.isError) {
+    return (
+      <div className="p-6 text-center">
+        <p className="text-[12px] text-muted-foreground">Could not load workspace members.</p>
+        <Button size="sm" variant="outline" className="mt-3" onClick={() => void query.refetch()}>
+          Retry
+        </Button>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4 p-5">
       <div className="flex items-center justify-between gap-2">
         <p className="text-[11px] text-muted-foreground">
-          {members.length} {members.length === 1 ? "person" : "people"} in this workspace
+          {total} {total === 1 ? "person" : "people"} in this workspace
         </p>
         <span className="inline-flex items-center gap-1 text-[10px] text-muted-foreground">
           <ShieldCheck className="size-3" aria-hidden="true" />
@@ -191,16 +203,13 @@ function WorkspaceMembersBody() {
         />
       </div>
 
-      {filtered.length === 0 ? (
+      {members.length === 0 ? (
         <p className="px-2 py-4 text-center text-[12px] text-muted-foreground">
           No workspace members match "{search.trim()}".
         </p>
       ) : (
-        <ul
-          className="max-h-[min(52dvh,420px)] space-y-0.5 overflow-y-auto"
-          aria-label="Workspace members"
-        >
-          {filtered.map((member) => (
+        <ul className="space-y-0.5" aria-label="Workspace members">
+          {members.map((member) => (
             <WorkspaceMemberRow
               key={member.id}
               member={member}
@@ -210,6 +219,13 @@ function WorkspaceMembersBody() {
           ))}
         </ul>
       )}
+
+      <div ref={sentinelRef} aria-hidden="true" />
+      {query.isFetchingNextPage ? (
+        <p className="flex items-center justify-center gap-2 text-[11px] text-muted-foreground">
+          <Loader2 className="size-3 animate-spin" /> Loading more members
+        </p>
+      ) : null}
 
       <p className="flex items-start gap-1.5 border-t border-border/70 pt-3 text-[10px] leading-relaxed text-muted-foreground">
         <ShieldCheck className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
@@ -239,7 +255,7 @@ function GlobalMembersSkeleton() {
 export function GlobalMembersDialog({ open, onOpenChange }: GlobalMembersDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[min(88dvh,640px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[540px]">
+      <DialogContent className="flex max-h-[min(92dvh,760px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[540px]">
         <DialogHeader className="shrink-0 border-b border-border/70 px-5 py-4">
           <DialogTitle className="text-[15px] font-semibold tracking-tight">
             Workspace members
@@ -249,11 +265,7 @@ export function GlobalMembersDialog({ open, onOpenChange }: GlobalMembersDialogP
           </DialogDescription>
         </DialogHeader>
         <div className="min-h-0 flex-1 overflow-y-auto">
-          {open ? (
-            <Suspense fallback={<GlobalMembersSkeleton />}>
-              <WorkspaceMembersBody />
-            </Suspense>
-          ) : null}
+          {open ? <WorkspaceMembersBody /> : null}
         </div>
       </DialogContent>
     </Dialog>

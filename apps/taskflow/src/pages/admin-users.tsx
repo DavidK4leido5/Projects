@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { Plus, Search, ShieldCheck, Users } from "lucide-react";
 import { toast } from "sonner";
 import { ApiError } from "@/lib/api";
@@ -33,6 +33,7 @@ import {
   useUpdateUserBoards,
   useUsers,
 } from "@/hooks/use-users";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useWorkspace } from "@/hooks/use-workspace";
 import { getAvatarGradient, getInitials } from "@/lib/task-utils";
@@ -41,6 +42,7 @@ import type { AdminUser } from "@/types/collab";
 
 type RoleFilter = "all" | Role;
 type StatusFilter = "all" | "active" | "inactive";
+const USERS_PAGE_SIZE = 10;
 
 const ROLE_OPTIONS: Array<{ value: Role; label: string }> = [
   { value: "ADMIN", label: "Admin" },
@@ -282,27 +284,29 @@ function AssignBoardsDialog({ user, onOpenChange }: AssignBoardsDialogProps) {
 export default function AdminUsersPage() {
   const { currentUser } = useWorkspace();
   const { isAdmin } = usePermissions();
-  const usersQuery = useUsers();
-  const updateUser = useUpdateUser();
-  const deleteUser = useDeleteUser();
-
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState<RoleFilter>("all");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [page, setPage] = useState(1);
   const [createOpen, setCreateOpen] = useState(false);
   const [assignUser, setAssignUser] = useState<AdminUser | null>(null);
+  const debouncedSearch = useDebouncedValue(search, 300);
+  const usersQuery = useUsers({
+    search: debouncedSearch,
+    role: roleFilter,
+    status: statusFilter,
+    page,
+    pageSize: USERS_PAGE_SIZE,
+  });
+  const updateUser = useUpdateUser();
+  const deleteUser = useDeleteUser();
+  const users = usersQuery.data?.users ?? [];
+  const total = usersQuery.data?.total ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / USERS_PAGE_SIZE));
 
-  const users = useMemo(() => usersQuery.data ?? [], [usersQuery.data]);
-  const filtered = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    return users.filter((user) => {
-      if (query && !`${user.name} ${user.email}`.toLowerCase().includes(query)) return false;
-      if (roleFilter !== "all" && user.role !== roleFilter) return false;
-      if (statusFilter === "active" && !user.isActive) return false;
-      if (statusFilter === "inactive" && user.isActive) return false;
-      return true;
-    });
-  }, [roleFilter, search, statusFilter, users]);
+  function keepPageInRange() {
+    if (users.length === 1 && page > 1) setPage(page - 1);
+  }
 
   if (!isAdmin) {
     return (
@@ -321,6 +325,7 @@ export default function AdminUsersPage() {
     if (!window.confirm(`Change ${user.name || user.email} to ${roleLabel(role)}?`)) return;
     try {
       await updateUser.mutateAsync({ userId: user.id, input: { role } });
+      keepPageInRange();
       toast.success("Role updated");
     } catch (error) {
       reportError(error, "Could not update the role");
@@ -337,6 +342,7 @@ export default function AdminUsersPage() {
     }
     try {
       await updateUser.mutateAsync({ userId: user.id, input: { isActive } });
+      keepPageInRange();
       toast.success(isActive ? "User activated" : "User deactivated");
     } catch (error) {
       reportError(error, "Could not update the user");
@@ -354,6 +360,7 @@ export default function AdminUsersPage() {
       return;
     try {
       await deleteUser.mutateAsync(user.id);
+      keepPageInRange();
       toast.success("User deactivated");
     } catch (error) {
       reportError(error, "Could not deactivate the user");
@@ -387,13 +394,22 @@ export default function AdminUsersPage() {
             />
             <Input
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setPage(1);
+              }}
               placeholder="Search name or email"
               aria-label="Search users"
               className="h-8 pl-8 text-[12px]"
             />
           </div>
-          <Select value={roleFilter} onValueChange={(value) => setRoleFilter(value as RoleFilter)}>
+          <Select
+            value={roleFilter}
+            onValueChange={(value) => {
+              setRoleFilter(value as RoleFilter);
+              setPage(1);
+            }}
+          >
             <SelectTrigger size="sm" aria-label="Filter by role" className="min-w-[150px]">
               <SelectValue>
                 {(value: RoleFilter) => (value === "all" ? "All roles" : roleLabel(value))}
@@ -410,7 +426,10 @@ export default function AdminUsersPage() {
           </Select>
           <Select
             value={statusFilter}
-            onValueChange={(value) => setStatusFilter(value as StatusFilter)}
+            onValueChange={(value) => {
+              setStatusFilter(value as StatusFilter);
+              setPage(1);
+            }}
           >
             <SelectTrigger size="sm" aria-label="Filter by status" className="min-w-[130px]">
               <SelectValue>
@@ -426,7 +445,7 @@ export default function AdminUsersPage() {
             </SelectContent>
           </Select>
           <span className="text-[11px] text-muted-foreground tabular-nums">
-            {filtered.length} of {users.length}
+            {total} {total === 1 ? "user" : "users"}
           </span>
         </div>
 
@@ -443,12 +462,16 @@ export default function AdminUsersPage() {
               Retry
             </Button>
           </div>
-        ) : filtered.length === 0 ? (
+        ) : users.length === 0 ? (
           <EmptyState
             icon={ShieldCheck}
-            title={users.length === 0 ? "No users yet" : "No users match"}
+            title={
+              total === 0 && !debouncedSearch && roleFilter === "all" && statusFilter === "all"
+                ? "No users yet"
+                : "No users match"
+            }
             description={
-              users.length === 0
+              total === 0 && !debouncedSearch && roleFilter === "all" && statusFilter === "all"
                 ? "Create the first workspace user to get started."
                 : "Try a different search or filter."
             }
@@ -467,7 +490,7 @@ export default function AdminUsersPage() {
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((user) => {
+                {users.map((user) => {
                   const isSelf = user.id === currentUser.id;
                   return (
                     <tr key={user.id} className="border-b border-border/50 last:border-0">
@@ -580,6 +603,36 @@ export default function AdminUsersPage() {
             </table>
           </div>
         )}
+
+        {!usersQuery.isLoading && !usersQuery.isError && total > 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 px-3 py-2">
+            <p className="text-[11px] text-muted-foreground tabular-nums">
+              Page {page} of {totalPages} · {total} {total === 1 ? "user" : "users"}
+            </p>
+            <div className="flex items-center gap-1.5">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 px-2 text-[11px]"
+                disabled={page <= 1 || usersQuery.isFetching}
+                onClick={() => setPage((current) => Math.max(1, current - 1))}
+              >
+                Previous
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 px-2 text-[11px]"
+                disabled={page >= totalPages || usersQuery.isFetching}
+                onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
+              >
+                Next
+              </Button>
+            </div>
+          </div>
+        ) : null}
       </section>
 
       <p className="text-[10.5px] text-muted-foreground">

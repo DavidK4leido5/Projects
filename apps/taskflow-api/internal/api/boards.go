@@ -51,13 +51,37 @@ func (a *API) bootstrap(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) listWorkspaceMembers(w http.ResponseWriter, r *http.Request) {
-	members, err := a.store.ActiveWorkspaceMembers(r.Context())
+	adminCount, err := a.store.ActiveAdminCount(r.Context())
+	if err != nil {
+		a.logger.Error("count workspace admins", "error", err)
+		writeError(w, http.StatusInternalServerError, "could not load members")
+		return
+	}
+	if r.URL.Query().Get("page") == "" {
+		members, err := a.store.ActiveWorkspaceMembers(r.Context())
+		if err != nil {
+			a.logger.Error("list workspace members", "error", err)
+			writeError(w, http.StatusInternalServerError, "could not load members")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"members": members, "total": len(members), "activeAdminCount": adminCount,
+		})
+		return
+	}
+	page, pageSize := pageParams(r, 12)
+	members, total, err := a.store.ListWorkspaceMembersPage(
+		r.Context(), r.URL.Query().Get("search"), page, pageSize,
+	)
 	if err != nil {
 		a.logger.Error("list workspace members", "error", err)
 		writeError(w, http.StatusInternalServerError, "could not load members")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"members": members})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"members": members, "total": total, "page": page, "pageSize": pageSize,
+		"hasMore": page*pageSize < total, "activeAdminCount": adminCount,
+	})
 }
 
 func (a *API) patchWorkspaceMemberRole(w http.ResponseWriter, r *http.Request) {
@@ -276,13 +300,51 @@ func (a *API) listBoardMembers(w http.ResponseWriter, r *http.Request) {
 	if !a.authorizeBoardAction(r.Context(), w, user, id, permissions.ActionBoardView, permissions.Resource{}) {
 		return
 	}
-	members, err := a.store.BoardMembers(r.Context(), id)
+	if r.URL.Query().Get("page") == "" {
+		members, err := a.store.BoardMembers(r.Context(), id)
+		if err != nil {
+			a.logger.Error("list board members", "error", err)
+			writeError(w, http.StatusInternalServerError, "could not load board members")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"members": members})
+		return
+	}
+	page, pageSize := pageParams(r, 12)
+	members, total, err := a.store.ListBoardMembersPage(
+		r.Context(), id, r.URL.Query().Get("search"), page, pageSize,
+	)
 	if err != nil {
 		a.logger.Error("list board members", "error", err)
 		writeError(w, http.StatusInternalServerError, "could not load board members")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"members": members})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"members": members, "total": total, "page": page, "pageSize": pageSize,
+		"hasMore": page*pageSize < total,
+	})
+}
+
+func (a *API) listBoardMemberCandidates(w http.ResponseWriter, r *http.Request) {
+	user := currentUser(r)
+	id := r.PathValue("id")
+	if !a.authorizeBoardAction(r.Context(), w, user, id, permissions.ActionBoardMembersManage, permissions.Resource{}) {
+		return
+	}
+	page, pageSize := pageParams(r, 12)
+	includeAdmins := user.Role == permissions.RoleAdmin
+	members, total, err := a.store.ListBoardMemberCandidates(
+		r.Context(), id, r.URL.Query().Get("search"), includeAdmins, page, pageSize,
+	)
+	if err != nil {
+		a.logger.Error("list board member candidates", "error", err)
+		writeError(w, http.StatusInternalServerError, "could not load members")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"members": members, "total": total, "page": page, "pageSize": pageSize,
+		"hasMore": page*pageSize < total,
+	})
 }
 
 func (a *API) addBoardMember(w http.ResponseWriter, r *http.Request) {

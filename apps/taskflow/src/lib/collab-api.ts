@@ -265,9 +265,65 @@ export async function removeBoardMember(boardId: string, userId: string): Promis
   );
 }
 
+export interface MemberPage {
+  members: Profile[];
+  total: number;
+  page: number;
+  pageSize: number;
+  hasMore: boolean;
+  activeAdminCount?: number;
+}
+
+export interface BoardMemberPage {
+  members: BoardMembership[];
+  total: number;
+  page: number;
+  pageSize: number;
+  hasMore: boolean;
+}
+
+function pageQuery(search: string, page: number, pageSize = 12): string {
+  const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+  if (search.trim()) params.set("search", search.trim());
+  return params.toString();
+}
+
 export async function fetchWorkspaceMembers(): Promise<Profile[]> {
   const result = await apiRequest<{ members: Profile[] }>("/api/members");
   return result.members;
+}
+
+export async function fetchWorkspaceMembersPage(
+  search: string,
+  page: number,
+  pageSize = 12,
+): Promise<MemberPage> {
+  return apiRequest<MemberPage>("/api/members?" + pageQuery(search, page, pageSize));
+}
+
+export async function fetchBoardMembersPage(
+  boardId: string,
+  search: string,
+  page: number,
+  pageSize = 12,
+): Promise<BoardMemberPage> {
+  return apiRequest<BoardMemberPage>(
+    "/api/boards/" + encodeURIComponent(boardId) + "/members?" + pageQuery(search, page, pageSize),
+  );
+}
+
+export async function fetchBoardMemberCandidates(
+  boardId: string,
+  search: string,
+  page: number,
+  pageSize = 12,
+): Promise<MemberPage> {
+  return apiRequest<MemberPage>(
+    "/api/boards/" +
+      encodeURIComponent(boardId) +
+      "/member-candidates?" +
+      pageQuery(search, page, pageSize),
+  );
 }
 
 export async function updateWorkspaceMember(
@@ -297,9 +353,41 @@ function normalizeAdminUser(user: RawAdminUser): AdminUser {
   return { ...user, boards };
 }
 
-export async function fetchUsers(): Promise<AdminUser[]> {
-  const result = await apiRequest<{ users: RawAdminUser[] }>("/api/users");
-  return result.users.map(normalizeAdminUser);
+export interface UserPage {
+  users: AdminUser[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface UserQuery {
+  search: string;
+  role: Role | "all";
+  status: "all" | "active" | "inactive";
+  page: number;
+  pageSize: number;
+}
+
+export async function fetchUsers(query: UserQuery): Promise<UserPage> {
+  const params = new URLSearchParams({
+    page: String(query.page),
+    pageSize: String(query.pageSize),
+  });
+  if (query.search.trim()) params.set("search", query.search.trim());
+  if (query.role !== "all") params.set("role", query.role);
+  if (query.status !== "all") params.set("status", query.status);
+  const result = await apiRequest<{
+    users: RawAdminUser[];
+    total: number;
+    page: number;
+    pageSize: number;
+  }>("/api/users?" + params.toString());
+  return {
+    users: result.users.map(normalizeAdminUser),
+    total: result.total,
+    page: result.page,
+    pageSize: result.pageSize,
+  };
 }
 
 export async function createUser(input: CreateUserInput): Promise<AdminUser> {

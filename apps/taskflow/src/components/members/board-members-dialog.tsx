@@ -1,4 +1,4 @@
-import { Suspense, useMemo, useState } from "react";
+import { useState } from "react";
 import { Loader2, Search, Trash2, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -13,14 +13,16 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   useAddBoardMember,
-  useBoardMembers,
+  useInfiniteBoardMemberCandidates,
+  useInfiniteBoardMembers,
   useRemoveBoardMember,
-  useWorkspaceMembers,
 } from "@/hooks/use-collab";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useWorkspace } from "@/hooks/use-workspace";
 import { ACTIONS } from "@/permissions/policy";
-import type { BoardMembership } from "@/types/collab";
+import type { BoardMembership, Profile } from "@/types/collab";
 import { MemberAvatar } from "./member-avatar";
 import { MemberRoleBadge } from "./member-role-badge";
 
@@ -108,33 +110,13 @@ function MemberRow({
   );
 }
 
-function AddMemberSection({ boardId, members }: { boardId: string; members: BoardMembership[] }) {
-  const workspaceMembers = useWorkspaceMembers();
+function CandidateRow({ candidate, boardId }: { candidate: Profile; boardId: string }) {
   const addMember = useAddBoardMember();
-  const { isAdmin } = usePermissions();
-  const [search, setSearch] = useState("");
+  const adding = addMember.isPending;
 
-  const memberIds = useMemo(() => new Set(members.map((member) => member.userId)), [members]);
-  const candidates = useMemo(
-    () =>
-      workspaceMembers.filter(
-        (member) =>
-          !memberIds.has(member.id) && member.isActive && (isAdmin || member.role !== "ADMIN"),
-      ),
-    [isAdmin, memberIds, workspaceMembers],
-  );
-  const filtered = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    if (!query) return candidates;
-    return candidates.filter(
-      (member) =>
-        member.name.toLowerCase().includes(query) || member.email.toLowerCase().includes(query),
-    );
-  }, [candidates, search]);
-
-  function handleAdd(userId: string) {
+  function handleAdd() {
     addMember.mutate(
-      { boardId, input: { userId } },
+      { boardId, input: { userId: candidate.id } },
       {
         onSuccess: () => toast.success("Member added to the board"),
         onError: (error) =>
@@ -142,6 +124,48 @@ function AddMemberSection({ boardId, members }: { boardId: string; members: Boar
       },
     );
   }
+
+  return (
+    <li className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 hover:bg-muted/40">
+      <MemberAvatar
+        id={candidate.id}
+        name={candidate.name}
+        avatarUrl={candidate.avatarUrl}
+        className="size-7"
+      />
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-[12px] font-medium text-foreground">{candidate.name}</p>
+        <p className="truncate text-[10px] text-muted-foreground">{candidate.email}</p>
+      </div>
+      <MemberRoleBadge role={candidate.role} className="hidden sm:inline-flex" />
+      <Button
+        type="button"
+        variant="outline"
+        size="xs"
+        className="shrink-0 gap-1"
+        disabled={addMember.isPending}
+        aria-label={"Add " + candidate.name + " to board"}
+        onClick={handleAdd}
+      >
+        {adding ? <Loader2 className="animate-spin" /> : <UserPlus />}
+        Add
+      </Button>
+    </li>
+  );
+}
+
+function AddMemberSection({ boardId }: { boardId: string }) {
+  const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search, 250);
+  const query = useInfiniteBoardMemberCandidates(boardId, debouncedSearch);
+  const candidates = query.data?.pages.flatMap((page) => page.members) ?? [];
+  const total = query.data?.pages[0]?.total ?? 0;
+  const sentinelRef = useInfiniteScroll<HTMLLIElement>(Boolean(query.hasNextPage), () => {
+    if (!query.isFetchingNextPage) void query.fetchNextPage();
+  });
+  const loadMore = () => {
+    if (query.hasNextPage && !query.isFetchingNextPage) void query.fetchNextPage();
+  };
 
   return (
     <section className="border-t border-border/70 pt-4" aria-labelledby="add-board-member-title">
@@ -169,52 +193,39 @@ function AddMemberSection({ boardId, members }: { boardId: string; members: Boar
         />
       </div>
 
-      {candidates.length === 0 ? (
+      {query.isLoading ? (
+        <div className="space-y-2 pt-2" role="status" aria-label="Loading workspace members">
+          <Skeleton className="h-9 w-full" />
+          <Skeleton className="h-9 w-full" />
+        </div>
+      ) : query.isError ? (
         <p className="mt-2 px-2 py-3 text-[12px] text-muted-foreground">
-          Everyone eligible is already on this board.
+          Could not load workspace members.
         </p>
-      ) : filtered.length === 0 ? (
+      ) : candidates.length === 0 ? (
         <p className="mt-2 px-2 py-3 text-[12px] text-muted-foreground">
-          No workspace members match "{search.trim()}".
+          {total === 0 && !search.trim()
+            ? "Everyone eligible is already on this board."
+            : 'No workspace members match "' + search.trim() + '".'}
         </p>
       ) : (
         <ul
-          className="mt-1 max-h-52 overflow-y-auto"
+          className="mt-1 max-h-[min(28dvh,200px)] overflow-y-auto"
           aria-label="Workspace members available to add"
+          onScroll={(event) => {
+            const element = event.currentTarget;
+            if (element.scrollHeight - element.scrollTop - element.clientHeight < 120) loadMore();
+          }}
         >
-          {filtered.map((member) => {
-            const adding = addMember.isPending && addMember.variables?.input.userId === member.id;
-            return (
-              <li
-                key={member.id}
-                className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 hover:bg-muted/40"
-              >
-                <MemberAvatar
-                  id={member.id}
-                  name={member.name}
-                  avatarUrl={member.avatarUrl}
-                  className="size-7"
-                />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-[12px] font-medium text-foreground">{member.name}</p>
-                  <p className="truncate text-[10px] text-muted-foreground">{member.email}</p>
-                </div>
-                <MemberRoleBadge role={member.role} className="hidden sm:inline-flex" />
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="xs"
-                  className="shrink-0 gap-1"
-                  disabled={addMember.isPending}
-                  aria-label={"Add " + member.name + " to board"}
-                  onClick={() => handleAdd(member.id)}
-                >
-                  {adding ? <Loader2 className="animate-spin" /> : <UserPlus />}
-                  Add
-                </Button>
-              </li>
-            );
-          })}
+          {candidates.map((candidate) => (
+            <CandidateRow key={candidate.id} candidate={candidate} boardId={boardId} />
+          ))}
+          <li ref={sentinelRef} aria-hidden="true" />
+          {query.isFetchingNextPage ? (
+            <li className="flex items-center justify-center gap-2 py-2 text-[10px] text-muted-foreground">
+              <Loader2 className="size-3 animate-spin" /> Loading more
+            </li>
+          ) : null}
         </ul>
       )}
     </section>
@@ -230,10 +241,18 @@ function BoardMembersBody({
   boardName: string;
   canManageProp?: boolean;
 }) {
-  const members = useBoardMembers(boardId);
   const { currentUser } = useWorkspace();
   const { can } = usePermissions();
   const canManage = canManageProp ?? can(ACTIONS.boardMembersManage, { boardId, isMember: true });
+  const query = useInfiniteBoardMembers(boardId, "");
+  const members = query.data?.pages.flatMap((page) => page.members) ?? [];
+  const total = query.data?.pages[0]?.total ?? 0;
+  const sentinelRef = useInfiniteScroll<HTMLLIElement>(Boolean(query.hasNextPage), () => {
+    if (!query.isFetchingNextPage) void query.fetchNextPage();
+  });
+  const loadMore = () => {
+    if (query.hasNextPage && !query.isFetchingNextPage) void query.fetchNextPage();
+  };
 
   return (
     <div className="space-y-4 p-5">
@@ -246,15 +265,28 @@ function BoardMembersBody({
             Members
           </h3>
           <span className="text-[11px] text-muted-foreground">
-            {members.length} {members.length === 1 ? "person" : "people"}
+            {total} {total === 1 ? "person" : "people"}
           </span>
         </div>
-        {members.length === 0 ? (
+        {query.isLoading ? (
+          <MembersDialogSkeleton />
+        ) : query.isError ? (
+          <p className="px-2 py-3 text-[12px] text-muted-foreground">
+            Could not load board members.
+          </p>
+        ) : members.length === 0 ? (
           <p className="px-2 py-3 text-[12px] text-muted-foreground">
             No members on {boardName} yet.
           </p>
         ) : (
-          <ul className="space-y-0.5" aria-label={"Members of " + boardName}>
+          <ul
+            className="max-h-[min(45dvh,340px)] space-y-0.5 overflow-y-auto"
+            aria-label={"Members of " + boardName}
+            onScroll={(event) => {
+              const element = event.currentTarget;
+              if (element.scrollHeight - element.scrollTop - element.clientHeight < 120) loadMore();
+            }}
+          >
             {members.map((membership) => (
               <MemberRow
                 key={membership.userId}
@@ -264,36 +296,24 @@ function BoardMembersBody({
                 isCurrentUser={membership.userId === currentUser.id}
               />
             ))}
+            <li ref={sentinelRef} aria-hidden="true" />
+            {query.isFetchingNextPage ? (
+              <li className="flex items-center justify-center gap-2 py-2 text-[10px] text-muted-foreground">
+                <Loader2 className="size-3 animate-spin" /> Loading more
+              </li>
+            ) : null}
           </ul>
         )}
       </section>
 
-      {canManage ? (
-        <Suspense fallback={<AddMemberSkeleton />}>
-          <AddMemberSection boardId={boardId} members={members} />
-        </Suspense>
-      ) : null}
-    </div>
-  );
-}
-
-function AddMemberSkeleton() {
-  return (
-    <div
-      className="space-y-2 border-t border-border/70 pt-4"
-      role="status"
-      aria-label="Loading workspace members"
-    >
-      <Skeleton className="h-3 w-24" />
-      <Skeleton className="h-8 w-full" />
-      <Skeleton className="h-9 w-full" />
+      {canManage ? <AddMemberSection boardId={boardId} /> : null}
     </div>
   );
 }
 
 function MembersDialogSkeleton() {
   return (
-    <div className="space-y-3 p-5" role="status" aria-label="Loading board members">
+    <div className="space-y-3 py-2" role="status" aria-label="Loading board members">
       {Array.from({ length: 4 }).map((_, index) => (
         <div key={index} className="flex items-center gap-3 px-2 py-2">
           <Skeleton className="size-8 rounded-full" />
@@ -317,7 +337,7 @@ export function BoardMembersDialog({
 }: BoardMembersDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[min(88dvh,720px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[560px]">
+      <DialogContent className="flex max-h-[min(92dvh,760px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[560px]">
         <DialogHeader className="shrink-0 border-b border-border/70 px-5 py-4">
           <DialogTitle className="text-[15px] font-semibold tracking-tight">
             Board members
@@ -328,9 +348,7 @@ export function BoardMembersDialog({
         </DialogHeader>
         <div className="min-h-0 flex-1 overflow-y-auto">
           {open ? (
-            <Suspense fallback={<MembersDialogSkeleton />}>
-              <BoardMembersBody boardId={boardId} boardName={boardName} canManageProp={canManage} />
-            </Suspense>
+            <BoardMembersBody boardId={boardId} boardName={boardName} canManageProp={canManage} />
           ) : null}
         </div>
       </DialogContent>
