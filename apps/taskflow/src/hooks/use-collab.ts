@@ -1,4 +1,5 @@
 import {
+  keepPreviousData,
   useInfiniteQuery,
   useMutation,
   useQueryClient,
@@ -132,6 +133,7 @@ export function useInfiniteWorkspaceMembers(search: string) {
       return fetchWorkspaceMembersPage(search, pageParam);
     },
     initialPageParam: 1,
+    placeholderData: keepPreviousData,
     getNextPageParam: (last) => (last.hasMore ? last.page + 1 : undefined),
     staleTime: 30_000,
   });
@@ -146,6 +148,7 @@ export function useInfiniteBoardMembers(boardId: string, search: string) {
       return fetchBoardMembersPage(boardId, search, pageParam);
     },
     initialPageParam: 1,
+    placeholderData: keepPreviousData,
     getNextPageParam: (last) => (last.hasMore ? last.page + 1 : undefined),
     staleTime: 30_000,
   });
@@ -160,6 +163,7 @@ export function useInfiniteBoardMemberCandidates(boardId: string, search: string
       return fetchBoardMemberCandidates(boardId, search, pageParam);
     },
     initialPageParam: 1,
+    placeholderData: keepPreviousData,
     getNextPageParam: (last) => (last.hasMore ? last.page + 1 : undefined),
     staleTime: 30_000,
   });

@@ -149,9 +149,12 @@ function WorkspaceMembersBody() {
   const members = query.data?.pages.flatMap((page) => page.members) ?? [];
   const total = query.data?.pages[0]?.total ?? 0;
   const adminCount = query.data?.pages[0]?.activeAdminCount ?? 0;
-  const sentinelRef = useInfiniteScroll(Boolean(query.hasNextPage), () => {
+  const sentinelRef = useInfiniteScroll<HTMLLIElement>(Boolean(query.hasNextPage), () => {
     if (!query.isFetchingNextPage) void query.fetchNextPage();
   });
+  const loadMore = () => {
+    if (query.hasNextPage && !query.isFetchingNextPage) void query.fetchNextPage();
+  };
 
   if (!isAdmin) {
     return (
@@ -164,22 +167,9 @@ function WorkspaceMembersBody() {
     );
   }
 
-  if (query.isLoading) return <GlobalMembersSkeleton />;
-
-  if (query.isError) {
-    return (
-      <div className="p-6 text-center">
-        <p className="text-[12px] text-muted-foreground">Could not load workspace members.</p>
-        <Button size="sm" variant="outline" className="mt-3" onClick={() => void query.refetch()}>
-          Retry
-        </Button>
-      </div>
-    );
-  }
-
   return (
-    <div className="space-y-4 p-5">
-      <div className="flex items-center justify-between gap-2">
+    <div className="flex h-full min-h-0 flex-col gap-4 p-5">
+      <div className="flex shrink-0 items-center justify-between gap-2">
         <p className="text-[11px] text-muted-foreground">
           {total} {total === 1 ? "person" : "people"} in this workspace
         </p>
@@ -189,7 +179,7 @@ function WorkspaceMembersBody() {
         </span>
       </div>
 
-      <div className="relative">
+      <div className="relative shrink-0">
         <Search
           className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
           aria-hidden="true"
@@ -203,31 +193,50 @@ function WorkspaceMembersBody() {
         />
       </div>
 
-      {members.length === 0 ? (
-        <p className="px-2 py-4 text-center text-[12px] text-muted-foreground">
-          No workspace members match "{search.trim()}".
-        </p>
-      ) : (
-        <ul className="space-y-0.5" aria-label="Workspace members">
-          {members.map((member) => (
-            <WorkspaceMemberRow
-              key={member.id}
-              member={member}
-              isCurrentUser={member.id === currentUser.id}
-              isLastAdmin={member.role === "ADMIN" && adminCount === 1}
-            />
-          ))}
-        </ul>
-      )}
+      <div
+        className="min-h-0 flex-1 overflow-y-auto"
+        aria-live="polite"
+        onScroll={(event) => {
+          const element = event.currentTarget;
+          if (element.scrollHeight - element.scrollTop - element.clientHeight < 120) loadMore();
+        }}
+      >
+        {query.isLoading ? (
+          <GlobalMembersSkeleton />
+        ) : query.isError ? (
+          <div className="flex h-full flex-col items-center justify-center gap-3 py-6 text-center">
+            <p className="text-[12px] text-muted-foreground">Could not load workspace members.</p>
+            <Button size="sm" variant="outline" onClick={() => void query.refetch()}>
+              Retry
+            </Button>
+          </div>
+        ) : members.length === 0 ? (
+          <div className="flex h-full items-center justify-center px-2 text-center">
+            <p className="text-[12px] text-muted-foreground">
+              No workspace members match "{search.trim()}".
+            </p>
+          </div>
+        ) : (
+          <ul className="space-y-0.5" aria-label="Workspace members">
+            {members.map((member) => (
+              <WorkspaceMemberRow
+                key={member.id}
+                member={member}
+                isCurrentUser={member.id === currentUser.id}
+                isLastAdmin={member.role === "ADMIN" && adminCount === 1}
+              />
+            ))}
+            <li ref={sentinelRef} aria-hidden="true" />
+            {query.isFetchingNextPage ? (
+              <li className="flex items-center justify-center gap-2 py-2 text-[11px] text-muted-foreground">
+                <Loader2 className="size-3 animate-spin" /> Loading more members
+              </li>
+            ) : null}
+          </ul>
+        )}
+      </div>
 
-      <div ref={sentinelRef} aria-hidden="true" />
-      {query.isFetchingNextPage ? (
-        <p className="flex items-center justify-center gap-2 text-[11px] text-muted-foreground">
-          <Loader2 className="size-3 animate-spin" /> Loading more members
-        </p>
-      ) : null}
-
-      <p className="flex items-start gap-1.5 border-t border-border/70 pt-3 text-[10px] leading-relaxed text-muted-foreground">
+      <p className="flex shrink-0 items-start gap-1.5 border-t border-border/70 pt-3 text-[10px] leading-relaxed text-muted-foreground">
         <ShieldCheck className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
         Role changes apply immediately. A workspace always keeps at least one active admin.
       </p>
@@ -255,7 +264,7 @@ function GlobalMembersSkeleton() {
 export function GlobalMembersDialog({ open, onOpenChange }: GlobalMembersDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[min(92dvh,760px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[540px]">
+      <DialogContent className="flex h-[min(88dvh,640px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[540px]">
         <DialogHeader className="shrink-0 border-b border-border/70 px-5 py-4">
           <DialogTitle className="text-[15px] font-semibold tracking-tight">
             Workspace members
@@ -264,7 +273,7 @@ export function GlobalMembersDialog({ open, onOpenChange }: GlobalMembersDialogP
             Everyone with access to the workspace. Only workspace admins can manage roles.
           </DialogDescription>
         </DialogHeader>
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="min-h-0 flex-1 overflow-hidden">
           {open ? <WorkspaceMembersBody /> : null}
         </div>
       </DialogContent>
