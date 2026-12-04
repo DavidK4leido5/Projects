@@ -43,6 +43,7 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar";
 import { AvatarGroup } from "@/components/shared/avatar-group";
+import { GlobalAdminMembersDialog } from "@/components/members";
 import { useWorkspace } from "@/hooks/use-workspace";
 import { supabase } from "@/lib/supabase";
 import { getAvatarGradient, getInitials } from "@/lib/task-utils";
@@ -97,6 +98,7 @@ export function AppSidebar() {
   const { setOpen: setCommandOpen } = useCommandMenu();
   const { boards, currentUser, members, tasks } = useWorkspace();
   const [pinnedOpen, setPinnedOpen] = useState(true);
+  const [membersOpen, setMembersOpen] = useState(false);
 
   const inboxCount = tasks.filter(
     (task) =>
@@ -267,14 +269,19 @@ export function AppSidebar() {
                 </div>
                 <SidebarMenu className="mt-0.5">
                   <SidebarMenuItem>
-                    {/* INTEGRATION: open the invite flow once membership screens exist. */}
                     <SidebarMenuButton
-                      tooltip="Invite people"
-                      onClick={() => toast("Invites are not wired up in this build")}
+                      tooltip={
+                        currentUser.role === "admin"
+                          ? "Manage workspace members"
+                          : "Workspace members"
+                      }
+                      onClick={() => setMembersOpen(true)}
                       className={navItemClass}
                     >
                       <Users aria-hidden="true" />
-                      <span className="truncate">Invite people</span>
+                      <span className="truncate">
+                        {currentUser.role === "admin" ? "Manage members" : "Members"}
+                      </span>
                     </SidebarMenuButton>
                   </SidebarMenuItem>
                 </SidebarMenu>
@@ -388,6 +395,7 @@ export function AppSidebar() {
             </div>
           </div>
         </SidebarFooter>
+        <GlobalAdminMembersDialog open={membersOpen} onOpenChange={setMembersOpen} />
       </aside>
     </Sidebar>
   );

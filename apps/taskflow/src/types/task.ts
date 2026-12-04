@@ -14,7 +14,9 @@ export interface ChecklistItem {
 export interface Member {
   id: string;
   name: string;
+  email?: string;
   avatarUrl?: string;
+  role?: "admin" | "member";
 }
 
 export interface TaskLabel {

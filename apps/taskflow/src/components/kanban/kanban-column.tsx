@@ -32,6 +32,7 @@ interface KanbanColumnProps {
   onQuickAdd: (status: TaskStatus, title: string) => void;
   /** INTEGRATION: applies a board-wide ordering change. */
   onSort: (sort: "priority" | "due") => void;
+  readOnly?: boolean;
 }
 
 export function KanbanColumn({
@@ -43,6 +44,7 @@ export function KanbanColumn({
   onActions,
   onQuickAdd,
   onSort,
+  readOnly = false,
 }: KanbanColumnProps) {
   const label = getTaskStatusLabel(status);
   const [adding, setAdding] = useState(false);
@@ -115,20 +117,22 @@ export function KanbanColumn({
               <DropdownMenuItem onClick={() => onSort("due")}>Sort by due date</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label={`Add task to ${label}`}
-            onClick={openQuickAdd}
-            className="text-muted-foreground hover:bg-background/80"
-          >
-            <Plus />
-          </Button>
+          {readOnly ? null : (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              aria-label={`Add task to ${label}`}
+              onClick={openQuickAdd}
+              className="text-muted-foreground hover:bg-background/80"
+            >
+              <Plus />
+            </Button>
+          )}
         </div>
       </header>
 
-      {adding ? (
+      {adding && !readOnly ? (
         <div className="px-2.5 pb-2">
           <Input
             ref={inputRef}
@@ -205,7 +209,7 @@ export function KanbanColumn({
                 />
               ) : null}
 
-              {tasks.length === 0 && !showGhost ? (
+              {tasks.length === 0 && !showGhost && !readOnly ? (
                 <button
                   type="button"
                   onClick={openQuickAdd}

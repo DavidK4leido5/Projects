@@ -7,6 +7,7 @@ export const BOARD_TINTS = ["violet", "pink", "blue", "green", "amber", "rose", 
 export type BoardTint = (typeof BOARD_TINTS)[number];
 
 import type { Member } from "./task";
+import type { BoardRole } from "./collab";
 
 export interface Board {
   id: string;
@@ -20,6 +21,8 @@ export interface Board {
   members: Member[];
   updatedAt: string;
   createdBy: string;
+  role?: BoardRole;
+  memberCount?: number;
   taskCounts: Record<TaskStatus, number>;
   progress: number;
 }

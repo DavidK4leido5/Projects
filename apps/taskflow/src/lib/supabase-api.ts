@@ -50,6 +50,7 @@ function dbTask(row: Row): ApiTask {
     commentsCount: Array.isArray(row.comments)
       ? Number((row.comments[0] as Row | undefined)?.count ?? 0)
       : 0,
+    attachmentsCount: 0,
   };
 }
 
@@ -104,7 +105,13 @@ export const supabaseApi = {
         name: asString(label.name),
         tone: asString(label.tone, "slate"),
       })),
-      user: { id: user.id, email: user.email ?? "" },
+      user: {
+        id: user.id,
+        email: user.email ?? "",
+        name: user.user_metadata?.name ?? (user.email ?? "").split("@")[0] ?? "Member",
+        role: "member" as const,
+      },
+      members: [],
     };
   },
 

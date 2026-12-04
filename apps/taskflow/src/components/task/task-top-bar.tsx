@@ -1,4 +1,13 @@
-import { ArrowLeft, ChevronLeft, ChevronRight, Copy, Ellipsis, Link2, Trash2 } from "lucide-react";
+import {
+  ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Ellipsis,
+  Link2,
+  MessageSquare,
+  Trash2,
+} from "lucide-react";
 import { Link } from "@/components/shared/app-link";
 import { buttonVariants } from "@/components/ui/button";
 import {
@@ -39,7 +48,10 @@ interface TaskTopBarProps {
   onDuplicate: () => void;
   onCopyLink: () => void;
   onDelete: () => void;
+  onOpenComments: () => void;
+  commentCount: number;
   pending?: boolean;
+  readOnly?: boolean;
 }
 
 function TaskActionsMenu({
@@ -49,6 +61,7 @@ function TaskActionsMenu({
   onCopyLink,
   onDelete,
   pending,
+  readOnly = false,
 }: {
   align?: "start" | "end";
   triggerClassName?: string;
@@ -56,6 +69,7 @@ function TaskActionsMenu({
   onCopyLink: () => void;
   onDelete: () => void;
   pending?: boolean;
+  readOnly?: boolean;
 }) {
   return (
     <DropdownMenu>
@@ -70,7 +84,7 @@ function TaskActionsMenu({
         <Ellipsis className="size-4" aria-hidden="true" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align={align} className="min-w-40">
-        <DropdownMenuItem onClick={onDuplicate} disabled={pending}>
+        <DropdownMenuItem onClick={onDuplicate} disabled={pending || readOnly}>
           <Copy aria-hidden="true" />
           Duplicate
         </DropdownMenuItem>
@@ -79,7 +93,7 @@ function TaskActionsMenu({
           Copy link
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem variant="destructive" onClick={onDelete} disabled={pending}>
+        <DropdownMenuItem variant="destructive" onClick={onDelete} disabled={pending || readOnly}>
           <Trash2 aria-hidden="true" />
           Delete
         </DropdownMenuItem>
@@ -178,7 +192,10 @@ export function TaskTopBar({
   onDuplicate,
   onCopyLink,
   onDelete,
+  onOpenComments,
+  commentCount,
   pending,
+  readOnly = false,
 }: TaskTopBarProps) {
   return (
     <>
@@ -196,12 +213,22 @@ export function TaskTopBar({
           </Link>
           <p className="min-w-0 flex-1 truncate text-[13px] font-medium">{task.title}</p>
           <StatusBadge status={task.status} className="shrink-0" />
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`Open comments (${commentCount})`}
+            className="size-10 rounded-lg text-muted-foreground"
+            onClick={onOpenComments}
+          >
+            <MessageSquare className="size-4" aria-hidden="true" />
+          </Button>
           <TaskActionsMenu
             triggerClassName="size-10 rounded-lg"
             onDuplicate={onDuplicate}
             onCopyLink={onCopyLink}
             onDelete={onDelete}
             pending={pending}
+            readOnly={readOnly}
           />
         </div>
       </header>
@@ -222,18 +249,32 @@ export function TaskTopBar({
           <TaskStatusSelect
             status={task.status}
             onStatusChange={onStatusChange}
-            disabled={pending}
+            disabled={pending || readOnly}
           />
           <Separator orientation="vertical" className="mx-1 h-4" />
           <div className="flex items-center gap-0.5">
             <TaskNavButton direction="previous" task={previousTask} boardId={board.id} />
             <TaskNavButton direction="next" task={nextTask} boardId={board.id} />
           </div>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={`Open comments (${commentCount})`}
+            className="h-7 gap-1.5 px-2 text-[12px] text-muted-foreground"
+            onClick={onOpenComments}
+          >
+            <MessageSquare className="size-3.5" aria-hidden="true" />
+            Comments
+            {commentCount > 0 ? (
+              <span className="rounded bg-muted px-1 text-[10px] tabular-nums">{commentCount}</span>
+            ) : null}
+          </Button>
           <TaskActionsMenu
             onDuplicate={onDuplicate}
             onCopyLink={onCopyLink}
             onDelete={onDelete}
             pending={pending}
+            readOnly={readOnly}
           />
         </div>
       </div>

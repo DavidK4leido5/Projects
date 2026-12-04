@@ -2,6 +2,7 @@ import { withBoardStats } from "@/lib/board-utils";
 import type { ApiTask, BootstrapPayload } from "@/lib/api";
 import type { Board } from "@/types/board";
 import type { ChecklistItem, Member, Task, TaskComment, TaskLabel } from "@/types/task";
+import type { Profile } from "@/types/collab";
 
 const LABEL_COLORS: Record<string, string> = {
   violet: "#8b5cf6",
@@ -17,8 +18,8 @@ export interface WorkspaceData {
   boards: Board[];
   tasks: Task[];
   labels: TaskLabel[];
-  members: Member[];
-  currentUser: Member;
+  members: Profile[];
+  currentUser: Profile;
 }
 
 function memberName(email: string): string {
@@ -66,20 +67,29 @@ export function mapTask(task: ApiTask, memberMap: Map<string, Member>): Task {
     dueDate: task.dueAt ? task.dueAt.slice(0, 10) : undefined,
     checklist,
     commentsCount: task.commentsCount ?? 0,
-    attachmentsCount: 0,
+    attachmentsCount: task.attachmentsCount ?? 0,
     createdAt: task.createdAt,
     activity: [],
   };
 }
 
 export function mapWorkspace(payload: BootstrapPayload): WorkspaceData {
-  const me = toMember(payload.user.id, payload.user.email);
+  const me: Profile = {
+    id: payload.user.id,
+    email: payload.user.email,
+    name: payload.user.name || memberName(payload.user.email),
+    avatarUrl: payload.user.avatarUrl,
+    role: payload.user.role ?? "member",
+  };
   const memberMap = new Map<string, Member>([[me.id, me]]);
+  for (const member of payload.members ?? []) {
+    memberMap.set(member.id, member);
+  }
   const tasks = payload.tasks.map((task) => mapTask(task, memberMap));
 
   return {
     currentUser: me,
-    members: Array.from(memberMap.values()),
+    members: Array.from(memberMap.values()) as Profile[],
     labels: payload.labels.map((label) => ({
       id: label.id,
       name: label.name,
@@ -98,6 +108,8 @@ export function mapWorkspace(payload: BootstrapPayload): WorkspaceData {
           pinned: board.pinned,
           archived: board.archived,
           members: [me],
+          role: board.role ?? "admin",
+          memberCount: board.memberCount ?? 1,
           updatedAt: board.updatedAt,
           createdBy: board.createdBy,
         },

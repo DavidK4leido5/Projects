@@ -1,0 +1,226 @@
+/* Comments drawer rich text and editor styling. */
+.comment-rich {
+  color: var(--foreground);
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.comment-rich > *:first-child {
+  margin-top: 0;
+}
+
+.comment-rich > *:last-child {
+  margin-bottom: 0;
+}
+
+.comment-rich p {
+  margin: 0 0 0.45em;
+}
+
+.comment-rich h1,
+.comment-rich h2,
+.comment-rich h3 {
+  font-weight: 600;
+  line-height: 1.3;
+  margin: 0.6em 0 0.3em;
+}
+
+.comment-rich h1 {
+  font-size: 16px;
+}
+.comment-rich h2 {
+  font-size: 15px;
+}
+.comment-rich h3 {
+  font-size: 14px;
+}
+
+.comment-rich ul,
+.comment-rich ol {
+  margin: 0.3em 0 0.5em;
+  padding-left: 1.25rem;
+}
+
+.comment-rich ul {
+  list-style: disc;
+}
+.comment-rich ol {
+  list-style: decimal;
+}
+.comment-rich li {
+  margin: 0.1em 0;
+}
+
+.comment-rich a {
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.comment-rich strong {
+  font-weight: 600;
+}
+.comment-rich s {
+  text-decoration: line-through;
+}
+
+.comment-rich code {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--muted);
+  padding: 0.08em 0.3em;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+}
+
+.comment-rich pre {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--muted);
+  padding: 0.65rem 0.75rem;
+  margin: 0.45em 0;
+}
+
+.comment-rich pre code {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-size: 12px;
+}
+
+.comment-rich blockquote {
+  border-left: 2px solid var(--border);
+  color: var(--muted-foreground);
+  margin: 0.45em 0;
+  padding-left: 0.75rem;
+}
+
+.comment-rich hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 0.7em 0;
+}
+
+.comment-rich .comment-mention,
+.comment-rich [data-type="mention"] {
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--primary) 12%, transparent);
+  color: var(--primary);
+  padding: 0.05em 0.35em;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.comment-rich mark {
+  border-radius: 2px;
+  background: color-mix(in oklab, var(--primary) 22%, transparent);
+  color: inherit;
+  padding: 0 0.08em;
+}
+
+.comment-rich ul[data-type="taskList"] {
+  list-style: none;
+  padding-left: 0;
+}
+
+.comment-rich ul[data-type="taskList"] li {
+  align-items: flex-start;
+  display: flex;
+  gap: 0.4rem;
+}
+
+.comment-rich ul[data-type="taskList"] li > label {
+  flex: 0 0 auto;
+  margin-top: 0.18em;
+}
+
+.comment-rich ul[data-type="taskList"] li > div {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.comment-rich ul[data-type="taskList"] input[type="checkbox"] {
+  accent-color: var(--primary);
+  height: 12px;
+  width: 12px;
+}
+
+.comment-editor .tiptap {
+  min-height: 44px;
+  outline: none;
+  font-size: 13px;
+  line-height: 1.55;
+  padding: 0.55rem 0.75rem 0.25rem;
+}
+
+.comment-editor .tiptap p.is-editor-empty:first-child::before {
+  color: var(--muted-foreground);
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+}
+
+.comment-editor .tiptap:focus-visible {
+  outline: none;
+}
+
+.comment-editor .tiptap > *:first-child {
+  margin-top: 0;
+}
+
+.comment-editor .tiptap > *:last-child {
+  margin-bottom: 0;
+}
+
+.comment-editor .tiptap p {
+  margin: 0 0 0.3em;
+}
+
+.comment-editor .tiptap pre {
+  margin: 0.3em 0;
+}
+
+.comment-editor .tiptap ul,
+.comment-editor .tiptap ol {
+  margin: 0.2em 0;
+  padding-left: 1.1rem;
+}
+
+.comment-editor .tiptap blockquote {
+  border-left: 2px solid var(--border);
+  color: var(--muted-foreground);
+  margin: 0.3em 0;
+  padding-left: 0.65rem;
+}
+
+.comment-editor .tiptap .comment-mention {
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--primary) 12%, transparent);
+  color: var(--primary);
+  padding: 0.05em 0.35em;
+  font-weight: 500;
+}
+
+.comment-editor .tiptap ul[data-type="taskList"] {
+  list-style: none;
+  padding-left: 0;
+}
+
+.comment-editor .tiptap ul[data-type="taskList"] li {
+  align-items: flex-start;
+  display: flex;
+  gap: 0.4rem;
+}
+
+.comment-editor .tiptap ul[data-type="taskList"] li > label {
+  margin-top: 0.2em;
+}
+
+.comment-editor .tiptap ul[data-type="taskList"] input[type="checkbox"] {
+  accent-color: var(--primary);
+  height: 12px;
+  width: 12px;
+}

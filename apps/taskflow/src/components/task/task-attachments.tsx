@@ -1,0 +1,94 @@
+import { Paperclip } from "lucide-react";
+import type { AttachmentDescriptor } from "@/lib/collab-api";
+import { toast } from "sonner";
+import { AttachmentGrid } from "@/components/attachments/attachment-grid";
+import { AttachmentUploader } from "@/components/attachments/attachment-uploader";
+import { useAddTaskAttachment, useDeleteAttachment, useTaskAttachments } from "@/hooks/use-collab";
+import { useWorkspace } from "@/hooks/use-workspace";
+import type { Attachment } from "@/types/collab";
+import type { Task } from "@/types/task";
+
+interface TaskAttachmentsProps {
+  task: Task;
+  boardId: string;
+}
+
+export function TaskAttachments({ task, boardId }: TaskAttachmentsProps) {
+  const attachments = useTaskAttachments(task.id);
+  const { currentUser } = useWorkspace();
+  const addAttachment = useAddTaskAttachment();
+  const deleteAttachment = useDeleteAttachment();
+
+  const canDelete = (attachment: Attachment) =>
+    attachment.uploadedBy === currentUser.id || currentUser.role === "admin";
+
+  async function handleUploaded(descriptors: AttachmentDescriptor[]) {
+    try {
+      for (const descriptor of descriptors) {
+        await addAttachment.mutateAsync({ taskId: task.id, descriptor });
+      }
+      toast.success(descriptors.length === 1 ? "Attachment added" : "Attachments added");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not save the attachment.");
+    }
+  }
+
+  function handleRemove(attachment: Attachment) {
+    if (!canDelete(attachment)) return;
+    deleteAttachment.mutate(
+      { taskId: task.id, attachmentId: attachment.id },
+      {
+        onSuccess: () => toast.success("Attachment deleted"),
+        onError: (error) =>
+          toast.error(error instanceof Error ? error.message : "Could not delete the attachment."),
+      },
+    );
+  }
+
+  return (
+    <section aria-labelledby="attachments-heading" className="min-w-0">
+      <div className="flex items-center justify-between gap-2">
+        <h2
+          id="attachments-heading"
+          className="flex items-center gap-1.5 text-[13px] font-semibold tracking-tight"
+        >
+          Attachments
+          {attachments.length > 0 ? (
+            <span className="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground">
+              {attachments.length}
+            </span>
+          ) : null}
+        </h2>
+        {attachments.length > 0 ? (
+          <AttachmentUploader
+            boardId={boardId}
+            taskId={task.id}
+            onUploaded={handleUploaded}
+            compact
+            label="Add attachment"
+          />
+        ) : null}
+      </div>
+
+      <div className="mt-2.5">
+        {attachments.length > 0 ? (
+          <AttachmentGrid attachments={attachments} onRemove={handleRemove} canRemove={canDelete} />
+        ) : (
+          <AttachmentUploader
+            boardId={boardId}
+            taskId={task.id}
+            onUploaded={handleUploaded}
+            label="Add task attachment"
+          />
+        )}
+      </div>
+
+      {attachments.length === 0 ? (
+        <p className="mt-1.5 flex items-center gap-1 text-[10px] text-muted-foreground/80">
+          <Paperclip className="size-3" aria-hidden="true" />
+          Screenshots, specs, and files that belong to this task.
+        </p>
+      ) : null}
+    </section>
+  );
+}

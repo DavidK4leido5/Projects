@@ -1,0 +1,115 @@
+import type { Member } from "./task";
+
+export type WorkspaceRole = "admin" | "member";
+export type BoardRole = "admin" | "member" | "viewer";
+
+export interface Profile extends Member {
+  email: string;
+  role: WorkspaceRole;
+}
+
+export interface BoardMembership {
+  userId: string;
+  email: string;
+  name: string;
+  avatarUrl?: string;
+  role: BoardRole;
+}
+
+export interface Attachment {
+  id: string;
+  taskId: string;
+  commentId?: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  storagePath: string;
+  width?: number;
+  height?: number;
+  durationSec?: number;
+  uploadedBy: string;
+  uploadedByName: string;
+  createdAt: string;
+}
+
+export type CommentKind = "comment" | "post";
+
+export interface TaskComment {
+  id: string;
+  taskId: string;
+  parentId?: string;
+  kind: CommentKind;
+  title?: string;
+  bodyHtml: string;
+  plainText: string;
+  authorId: string;
+  authorName: string;
+  authorEmail: string;
+  authorAvatarUrl?: string;
+  mentions: Member[];
+  attachments: Attachment[];
+  assignee?: Member;
+  resolved: boolean;
+  resolvedByName?: string;
+  resolvedAt?: string;
+  pinned: boolean;
+  editedAt?: string;
+  deletedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+  replies: TaskComment[];
+}
+
+export interface TaskActivity {
+  id: string;
+  taskId: string;
+  actorId: string;
+  actorName: string;
+  actorEmail: string;
+  type: string;
+  text: string;
+  payload: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface CommentWatcher {
+  userId: string;
+  email: string;
+  name: string;
+  avatarUrl?: string;
+}
+
+export interface CommentThread {
+  comments: TaskComment[];
+  activity: TaskActivity[];
+  watchers: CommentWatcher[];
+  watching: boolean;
+  lastReadAt?: string;
+}
+
+export interface CreateCommentInput {
+  kind?: "comment" | "post";
+  title?: string;
+  bodyHtml: string;
+  plainText: string;
+  parentId?: string;
+  assigneeId?: string;
+  mentionIds?: string[];
+  attachments?: Array<{
+    storagePath: string;
+    fileName: string;
+    mimeType: string;
+    sizeBytes: number;
+    width?: number;
+    height?: number;
+    durationSec?: number;
+  }>;
+}
+
+export interface UpdateCommentInput {
+  bodyHtml?: string;
+  plainText?: string;
+  resolved?: boolean;
+  assigneeId?: string | null;
+  pinned?: boolean;
+}

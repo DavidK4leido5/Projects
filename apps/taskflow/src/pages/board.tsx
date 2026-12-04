@@ -22,6 +22,7 @@ import {
 } from "@/components/kanban/types";
 import { EmptyState } from "@/components/shared/empty-state";
 import { useMediaQuery } from "@/hooks/use-media-query";
+import { useBoardAccess } from "@/hooks/use-board-access";
 import {
   useAddChecklistItem,
   useCreateTask,
@@ -89,6 +90,7 @@ export default function BoardPage() {
   const [actionsTaskId, setActionsTaskId] = useState<string | null>(null);
   const [pendingMove, setPendingMove] = useState<PendingMove | null>(null);
   const isDesktop = useMediaQuery("(min-width: 1024px)");
+  const access = useBoardAccess(boardId);
 
   const createTask = useCreateTask();
   const updateTask = useUpdateTask();
@@ -321,7 +323,8 @@ export default function BoardPage() {
               onGroupChange={setGroup}
               members={members}
               labels={labels}
-              onNewTask={() => openNewTask()}
+              onNewTask={access.canEdit ? () => openNewTask() : undefined}
+              canCreate={access.canEdit}
             />
           }
         />
@@ -339,6 +342,7 @@ export default function BoardPage() {
                   onQuickAdd={handleQuickAdd}
                   onActions={(task) => setActionsTaskId(task.id)}
                   onSort={handleColumnSort}
+                  readOnly={!access.canEdit}
                 />
               </Suspense>
             )
@@ -381,7 +385,7 @@ export default function BoardPage() {
         ) : null}
       </div>
 
-      <MobileFab onClick={() => openNewTask(mobileStatus)} />
+      {access.canEdit ? <MobileFab onClick={() => openNewTask(mobileStatus)} /> : null}
 
       <NewTaskForm
         open={newTaskOpen}

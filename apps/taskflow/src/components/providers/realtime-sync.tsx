@@ -11,6 +11,12 @@ const TABLES = [
   "comments",
   "task_assignees",
   "labels",
+  "task_activity",
+  "attachments",
+  "task_watchers",
+  "board_members",
+  "workspace_members",
+  "profiles",
 ] as const;
 
 export function RealtimeSync() {
@@ -23,6 +29,10 @@ export function RealtimeSync() {
       timer.current = window.setTimeout(() => {
         void queryClient.invalidateQueries({ queryKey: workspaceKey });
         void queryClient.invalidateQueries({ queryKey: ["comments"] });
+        void queryClient.invalidateQueries({ queryKey: ["thread"] });
+        void queryClient.invalidateQueries({ queryKey: ["task-attachments"] });
+        void queryClient.invalidateQueries({ queryKey: ["board-members"] });
+        void queryClient.invalidateQueries({ queryKey: ["workspace-members"] });
       }, 120);
     };
 

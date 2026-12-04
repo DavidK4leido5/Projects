@@ -42,7 +42,8 @@ interface BoardToolbarProps {
   members: Member[];
   labels: TaskLabel[];
   /** INTEGRATION: opens the create-task modal; persist through the create-task mutation. */
-  onNewTask: () => void;
+  onNewTask?: () => void;
+  canCreate?: boolean;
   className?: string;
 }
 
@@ -58,6 +59,7 @@ export function BoardToolbar({
   members,
   labels,
   onNewTask,
+  canCreate = true,
   className,
 }: BoardToolbarProps) {
   const filterCount = countActiveFilters(filters);
@@ -151,14 +153,16 @@ export function BoardToolbar({
         </DropdownMenuContent>
       </DropdownMenu>
 
-      <Button
-        type="button"
-        onClick={onNewTask}
-        className="h-8 gap-1.5 rounded-lg bg-neutral-900 px-2.5 text-[13px] font-medium text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
-      >
-        <Plus className="size-3.5" aria-hidden="true" />
-        New Task
-      </Button>
+      {canCreate && onNewTask ? (
+        <Button
+          type="button"
+          onClick={onNewTask}
+          className="h-8 gap-1.5 rounded-lg bg-neutral-900 px-2.5 text-[13px] font-medium text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
+        >
+          <Plus className="size-3.5" aria-hidden="true" />
+          New Task
+        </Button>
+      ) : null}
     </div>
   );
 }

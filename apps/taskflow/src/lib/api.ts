@@ -1,6 +1,7 @@
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "./supabase";
 import { supabaseApi } from "./supabase-api";
+import type { BoardRole, Profile } from "@/types/collab";
 
 export const API_BASE_URL = (
   import.meta.env.VITE_API_URL?.trim() || "http://localhost:8080"
@@ -27,6 +28,8 @@ interface ApiBoard {
   createdBy: string;
   createdAt: string;
   updatedAt: string;
+  role?: BoardRole;
+  memberCount?: number;
 }
 
 interface ApiLabel {
@@ -63,6 +66,7 @@ export interface ApiTask {
   labels: ApiLabel[] | null;
   assignees: ApiAssignee[] | null;
   commentsCount: number;
+  attachmentsCount: number;
 }
 
 interface ApiComment {
@@ -78,7 +82,8 @@ export interface BootstrapPayload {
   boards: ApiBoard[];
   tasks: ApiTask[];
   labels: ApiLabel[];
-  user: { id: string; email: string };
+  user: Profile;
+  members?: Profile[];
 }
 
 let token: string | null = null;
@@ -93,6 +98,13 @@ function shouldFallback(error: unknown): boolean {
 
 export function setAuthSession(session: Session | null) {
   token = session?.access_token ?? null;
+}
+
+export async function apiRequest<T>(
+  path: string,
+  options: { method?: string; body?: unknown } = {},
+) {
+  return request<T>(path, options);
 }
 
 async function request<T>(path: string, options: { method?: string; body?: unknown } = {}) {

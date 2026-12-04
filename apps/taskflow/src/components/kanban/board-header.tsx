@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 import { AvatarGroup } from "@/components/shared/avatar-group";
 import { TintedIconTile } from "@/components/shared/tinted-icon-tile";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { BoardMembersButton } from "@/components/members/board-members-button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -84,10 +85,17 @@ export function BoardHeader({
           </div>
           <p className="truncate text-[11px] text-muted-foreground">
             {kindLabel} board · {taskTotal} {taskTotal === 1 ? "task" : "tasks"} ·{" "}
-            {board.members.length} {board.members.length === 1 ? "member" : "members"}
+            {board.memberCount ?? board.members.length}{" "}
+            {(board.memberCount ?? board.members.length) === 1 ? "member" : "members"}
           </p>
         </div>
         <AvatarGroup members={board.members} max={4} className="max-sm:hidden" />
+        <BoardMembersButton
+          boardId={board.id}
+          boardName={board.name}
+          currentRole={board.role ?? "member"}
+          canManage={board.role === "admin"}
+        />
         <Button
           type="button"
           variant="ghost"

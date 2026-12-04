@@ -1,4 +1,4 @@
-import { Suspense, useLayoutEffect, type CSSProperties } from "react";
+import { Suspense, lazy, useLayoutEffect, type CSSProperties } from "react";
 import { Outlet } from "react-router-dom";
 import { AppSidebar } from "@/components/layout/app-sidebar";
 import { Breadcrumbs, useRouteMeta } from "@/components/layout/breadcrumbs";
@@ -9,6 +9,12 @@ import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { PageSkeleton } from "@/components/loading/skeletons";
+
+const CommentsDrawer = lazy(() =>
+  import("@/components/comments/comments-drawer").then((module) => ({
+    default: module.CommentsDrawer,
+  })),
+);
 
 export function AppShell() {
   const { title } = useRouteMeta();
@@ -50,6 +56,10 @@ export function AppShell() {
         </SidebarInset>
 
         <MobileBottomNav />
+
+        <Suspense fallback={null}>
+          <CommentsDrawer />
+        </Suspense>
       </SidebarProvider>
     </CommandMenuProvider>
   );

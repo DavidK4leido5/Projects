@@ -3,24 +3,25 @@ package model
 import "time"
 
 type Task struct {
-	ID             string          `json:"id"`
-	BoardID        string          `json:"boardId"`
-	Title          string          `json:"title"`
-	Subtitle       string          `json:"subtitle"`
-	Description    string          `json:"description"`
-	Status         string          `json:"status"`
-	Priority       string          `json:"priority"`
-	DueAt          *time.Time      `json:"dueAt"`
-	NotifyEmail    *string         `json:"notifyEmail"`
-	CreatedBy      string          `json:"createdBy"`
-	CreatedByEmail string          `json:"createdByEmail"`
-	CreatedAt      time.Time       `json:"createdAt"`
-	UpdatedAt      time.Time       `json:"updatedAt"`
-	CompletedAt    *time.Time      `json:"completedAt"`
-	Checklist      []ChecklistItem `json:"checklist"`
-	Labels         []Label         `json:"labels"`
-	Assignees      []Assignee      `json:"assignees"`
-	CommentsCount  int             `json:"commentsCount"`
+	ID               string          `json:"id"`
+	BoardID          string          `json:"boardId"`
+	Title            string          `json:"title"`
+	Subtitle         string          `json:"subtitle"`
+	Description      string          `json:"description"`
+	Status           string          `json:"status"`
+	Priority         string          `json:"priority"`
+	DueAt            *time.Time      `json:"dueAt"`
+	NotifyEmail      *string         `json:"notifyEmail"`
+	CreatedBy        string          `json:"createdBy"`
+	CreatedByEmail   string          `json:"createdByEmail"`
+	CreatedAt        time.Time       `json:"createdAt"`
+	UpdatedAt        time.Time       `json:"updatedAt"`
+	CompletedAt      *time.Time      `json:"completedAt"`
+	Checklist        []ChecklistItem `json:"checklist"`
+	Labels           []Label         `json:"labels"`
+	Assignees        []Assignee      `json:"assignees"`
+	CommentsCount    int             `json:"commentsCount"`
+	AttachmentsCount int             `json:"attachmentsCount"`
 }
 
 type Board struct {
@@ -35,6 +36,8 @@ type Board struct {
 	CreatedBy   string    `json:"createdBy"`
 	CreatedAt   time.Time `json:"createdAt"`
 	UpdatedAt   time.Time `json:"updatedAt"`
+	Role        string    `json:"role,omitempty"`
+	MemberCount int       `json:"memberCount"`
 }
 
 type ChecklistItem struct {
@@ -63,6 +66,98 @@ type Comment struct {
 	AuthorEmail string    `json:"authorEmail"`
 	Body        string    `json:"body"`
 	CreatedAt   time.Time `json:"createdAt"`
+}
+
+type Profile struct {
+	ID        string  `json:"id"`
+	Email     string  `json:"email"`
+	Name      string  `json:"name"`
+	AvatarURL *string `json:"avatarUrl"`
+	Role      string  `json:"role"`
+}
+
+type BoardMember struct {
+	UserID    string  `json:"userId"`
+	Email     string  `json:"email"`
+	Name      string  `json:"name"`
+	AvatarURL *string `json:"avatarUrl,omitempty"`
+	Role      string  `json:"role"`
+}
+
+type CommentUser struct {
+	ID        string  `json:"id"`
+	Email     string  `json:"email,omitempty"`
+	Name      string  `json:"name"`
+	AvatarURL *string `json:"avatarUrl,omitempty"`
+}
+
+type Attachment struct {
+	ID             string    `json:"id"`
+	TaskID         string    `json:"taskId"`
+	CommentID      *string   `json:"commentId,omitempty"`
+	FileName       string    `json:"fileName"`
+	MimeType       string    `json:"mimeType"`
+	SizeBytes      int64     `json:"sizeBytes"`
+	StoragePath    string    `json:"storagePath"`
+	Width          *int      `json:"width,omitempty"`
+	Height         *int      `json:"height,omitempty"`
+	DurationSec    *float64  `json:"durationSec,omitempty"`
+	UploadedBy     string    `json:"uploadedBy"`
+	UploadedByName string    `json:"uploadedByName"`
+	CreatedAt      time.Time `json:"createdAt"`
+}
+
+type TaskComment struct {
+	ID              string        `json:"id"`
+	TaskID          string        `json:"taskId"`
+	ParentID        *string       `json:"parentId,omitempty"`
+	Kind            string        `json:"kind"`
+	Title           string        `json:"title,omitempty"`
+	BodyHTML        string        `json:"bodyHtml"`
+	PlainText       string        `json:"plainText"`
+	AuthorID        string        `json:"authorId"`
+	AuthorName      string        `json:"authorName"`
+	AuthorEmail     string        `json:"authorEmail"`
+	AuthorAvatarURL *string       `json:"authorAvatarUrl,omitempty"`
+	Mentions        []CommentUser `json:"mentions"`
+	Attachments     []Attachment  `json:"attachments"`
+	Assignee        *CommentUser  `json:"assignee,omitempty"`
+	Resolved        bool          `json:"resolved"`
+	ResolvedByName  *string       `json:"resolvedByName,omitempty"`
+	ResolvedAt      *time.Time    `json:"resolvedAt,omitempty"`
+	Pinned          bool          `json:"pinned"`
+	EditedAt        *time.Time    `json:"editedAt,omitempty"`
+	DeletedAt       *time.Time    `json:"deletedAt,omitempty"`
+	CreatedAt       time.Time     `json:"createdAt"`
+	UpdatedAt       time.Time     `json:"updatedAt"`
+	Replies         []TaskComment `json:"replies"`
+}
+
+type TaskActivity struct {
+	ID         string         `json:"id"`
+	TaskID     string         `json:"taskId"`
+	ActorID    string         `json:"actorId"`
+	ActorName  string         `json:"actorName"`
+	ActorEmail string         `json:"actorEmail"`
+	Type       string         `json:"type"`
+	Text       string         `json:"text"`
+	Payload    map[string]any `json:"payload"`
+	CreatedAt  time.Time      `json:"createdAt"`
+}
+
+type Watcher struct {
+	UserID    string  `json:"userId"`
+	Email     string  `json:"email"`
+	Name      string  `json:"name"`
+	AvatarURL *string `json:"avatarUrl,omitempty"`
+}
+
+type CommentThread struct {
+	Comments   []TaskComment  `json:"comments"`
+	Activity   []TaskActivity `json:"activity"`
+	Watchers   []Watcher      `json:"watchers"`
+	Watching   bool           `json:"watching"`
+	LastReadAt *time.Time     `json:"lastReadAt,omitempty"`
 }
 
 type Event struct {

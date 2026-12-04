@@ -38,6 +38,12 @@ func (a *API) Router() http.Handler {
 	mux.Handle("POST /api/boards", a.requireUser(http.HandlerFunc(a.createBoard)))
 	mux.Handle("PATCH /api/boards/{id}", a.requireUser(http.HandlerFunc(a.patchBoard)))
 	mux.Handle("DELETE /api/boards/{id}", a.requireUser(http.HandlerFunc(a.deleteBoard)))
+	mux.Handle("GET /api/members", a.requireUser(http.HandlerFunc(a.listWorkspaceMembers)))
+	mux.Handle("PATCH /api/workspace/members/{userId}", a.requireUser(http.HandlerFunc(a.patchWorkspaceMemberRole)))
+	mux.Handle("GET /api/boards/{id}/members", a.requireUser(http.HandlerFunc(a.listBoardMembers)))
+	mux.Handle("POST /api/boards/{id}/members", a.requireUser(http.HandlerFunc(a.addBoardMember)))
+	mux.Handle("PATCH /api/boards/{id}/members/{userId}", a.requireUser(http.HandlerFunc(a.patchBoardMember)))
+	mux.Handle("DELETE /api/boards/{id}/members/{userId}", a.requireUser(http.HandlerFunc(a.removeBoardMember)))
 	mux.Handle("GET /api/labels", a.requireUser(http.HandlerFunc(a.listLabels)))
 	mux.Handle("GET /api/tasks", a.requireUser(http.HandlerFunc(a.listTasks)))
 	mux.Handle("POST /api/tasks", a.requireUser(http.HandlerFunc(a.createTask)))
@@ -52,6 +58,17 @@ func (a *API) Router() http.Handler {
 	mux.Handle("DELETE /api/checklist/{id}", a.requireUser(http.HandlerFunc(a.deleteChecklistItem)))
 	mux.Handle("GET /api/tasks/{id}/comments", a.requireUser(http.HandlerFunc(a.listComments)))
 	mux.Handle("POST /api/tasks/{id}/comments", a.requireUser(http.HandlerFunc(a.createComment)))
+	mux.Handle("GET /api/tasks/{id}/thread", a.requireUser(http.HandlerFunc(a.taskThread)))
+	mux.Handle("PATCH /api/comments/{id}", a.requireUser(http.HandlerFunc(a.patchComment)))
+	mux.Handle("DELETE /api/comments/{id}", a.requireUser(http.HandlerFunc(a.deleteComment)))
+	mux.Handle("GET /api/tasks/{id}/read", a.requireUser(http.HandlerFunc(a.getTaskRead)))
+	mux.Handle("POST /api/tasks/{id}/read", a.requireUser(http.HandlerFunc(a.markTaskRead)))
+	mux.Handle("GET /api/tasks/{id}/watchers", a.requireUser(http.HandlerFunc(a.listWatchers)))
+	mux.Handle("POST /api/tasks/{id}/watch", a.requireUser(http.HandlerFunc(a.watchTask)))
+	mux.Handle("DELETE /api/tasks/{id}/watch", a.requireUser(http.HandlerFunc(a.unwatchTask)))
+	mux.Handle("GET /api/tasks/{id}/attachments", a.requireUser(http.HandlerFunc(a.listTaskAttachments)))
+	mux.Handle("POST /api/tasks/{id}/attachments", a.requireUser(http.HandlerFunc(a.addTaskAttachment)))
+	mux.Handle("DELETE /api/attachments/{id}", a.requireUser(http.HandlerFunc(a.deleteAttachment)))
 	return a.cors(mux)
 }
 
@@ -110,11 +127,18 @@ func (a *API) health(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) me(w http.ResponseWriter, r *http.Request) {
 	user, _ := r.Context().Value(userKey).(auth.User)
-	writeJSON(w, http.StatusOK, map[string]any{"user": user})
+	profile, err := a.store.ProfileForUser(r.Context(), user.ID, user.Email)
+	if err != nil {
+		a.logger.Error("load profile", "error", err)
+		writeError(w, http.StatusInternalServerError, "could not load profile")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"user": profile})
 }
 
 func (a *API) listTasks(w http.ResponseWriter, r *http.Request) {
-	tasks, err := a.store.ListTasks(r.Context())
+	user, _ := r.Context().Value(userKey).(auth.User)
+	tasks, err := a.store.ListTasksForUser(r.Context(), user.ID)
 	if err != nil {
 		a.logger.Error("list tasks", "error", err)
 		writeError(w, http.StatusInternalServerError, "could not load tasks")
@@ -144,6 +168,9 @@ func (a *API) createTask(w http.ResponseWriter, r *http.Request) {
 	request.BoardID = strings.TrimSpace(request.BoardID)
 	if request.BoardID == "" {
 		writeError(w, http.StatusBadRequest, "boardId is required")
+		return
+	}
+	if _, ok := a.authorizeBoard(r.Context(), w, user.ID, request.BoardID, "member"); !ok {
 		return
 	}
 	request.Title = strings.TrimSpace(request.Title)
@@ -237,6 +264,11 @@ func (a *API) patchTask(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "missing task id")
 		return
 	}
+	currentBoardID, role, ok := a.authorizeTask(r.Context(), w, user.ID, id, "member")
+	if !ok {
+		return
+	}
+	_ = role
 	var request patchTaskRequest
 	if err := decodeJSON(r, &request); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -287,6 +319,20 @@ func (a *API) patchTask(w http.ResponseWriter, r *http.Request) {
 			patch.DueAt = &value
 		}
 	}
+	if request.BoardID != nil {
+		destination := strings.TrimSpace(*request.BoardID)
+		if destination == "" {
+			writeError(w, http.StatusBadRequest, "boardId cannot be empty")
+			return
+		}
+		if destination != currentBoardID {
+			if _, ok := a.authorizeBoard(r.Context(), w, user.ID, destination, "member"); !ok {
+				return
+			}
+		}
+		patch.BoardID = &destination
+	}
+
 	if request.NotifyEmail.Set {
 		if request.NotifyEmail.Value == nil || strings.TrimSpace(*request.NotifyEmail.Value) == "" {
 			patch.ClearNotify = true
@@ -300,7 +346,7 @@ func (a *API) patchTask(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	task, err := a.store.UpdateTask(r.Context(), id, user.ID, patch)
+	task, err := a.store.UpdateTask(r.Context(), id, user.ID, user.Email, patch)
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "task not found")
 		return
@@ -322,6 +368,9 @@ func (a *API) deleteTask(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if id == "" {
 		writeError(w, http.StatusBadRequest, "missing task id")
+		return
+	}
+	if _, _, ok := a.authorizeTask(r.Context(), w, user.ID, id, "member"); !ok {
 		return
 	}
 	err := a.store.DeleteTask(r.Context(), id, user.ID)
