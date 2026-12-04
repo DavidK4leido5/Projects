@@ -1,5 +1,6 @@
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "./supabase";
+import { supabaseApi } from "./supabase-api";
 
 export const API_BASE_URL = (
   import.meta.env.VITE_API_URL?.trim() || "http://localhost:8080"
@@ -81,6 +82,14 @@ export interface BootstrapPayload {
 }
 
 let token: string | null = null;
+let backend: "rest" | "supabase" =
+  import.meta.env.VITE_DATA_MODE === "supabase" ? "supabase" : "rest";
+
+function shouldFallback(error: unknown): boolean {
+  return (
+    error instanceof ApiError && (error.status === 404 || error.status === 0 || error.status >= 500)
+  );
+}
 
 export function setAuthSession(session: Session | null) {
   token = session?.access_token ?? null;
@@ -127,7 +136,14 @@ async function request<T>(path: string, options: { method?: string; body?: unkno
 
 export const taskflowApi = {
   async bootstrap() {
-    return request<BootstrapPayload>("/api/bootstrap");
+    if (backend === "supabase") return supabaseApi.bootstrap();
+    try {
+      return await request<BootstrapPayload>("/api/bootstrap");
+    } catch (error) {
+      if (!shouldFallback(error)) throw error;
+      backend = "supabase";
+      return supabaseApi.bootstrap();
+    }
   },
   async createBoard(input: {
     name: string;
@@ -138,6 +154,7 @@ export const taskflowApi = {
     pinned?: boolean;
     archived?: boolean;
   }) {
+    if (backend === "supabase") return supabaseApi.createBoard(input);
     return request<{ board: ApiBoard }>("/api/boards", { method: "POST", body: input });
   },
   async updateBoard(
@@ -152,12 +169,14 @@ export const taskflowApi = {
       archived: boolean;
     }>,
   ) {
+    if (backend === "supabase") return supabaseApi.updateBoard(id, input);
     return request<{ board: ApiBoard }>(`/api/boards/${encodeURIComponent(id)}`, {
       method: "PATCH",
       body: input,
     });
   },
   async deleteBoard(id: string) {
+    if (backend === "supabase") return supabaseApi.deleteBoard(id);
     await request<void>(`/api/boards/${encodeURIComponent(id)}`, { method: "DELETE" });
   },
   async createTask(input: {
@@ -169,6 +188,7 @@ export const taskflowApi = {
     priority: string;
     dueAt?: string | null;
   }) {
+    if (backend === "supabase") return supabaseApi.createTask(input);
     return request<{ task: ApiTask }>("/api/tasks", { method: "POST", body: input });
   },
   async updateTask(
@@ -183,21 +203,25 @@ export const taskflowApi = {
       dueAt: string | null;
     }>,
   ) {
+    if (backend === "supabase") return supabaseApi.updateTask(id, input);
     return request<{ task: ApiTask }>(`/api/tasks/${encodeURIComponent(id)}`, {
       method: "PATCH",
       body: input,
     });
   },
   async deleteTask(id: string) {
+    if (backend === "supabase") return supabaseApi.deleteTask(id);
     await request<void>(`/api/tasks/${encodeURIComponent(id)}`, { method: "DELETE" });
   },
   async setTaskLabels(id: string, labelIds: string[]) {
+    if (backend === "supabase") return supabaseApi.setTaskLabels(id, labelIds);
     return request<{ task: ApiTask }>(`/api/tasks/${encodeURIComponent(id)}/labels`, {
       method: "PATCH",
       body: { labelIds },
     });
   },
   async setTaskAssignees(id: string, userIds: string[]) {
+    if (backend === "supabase") return supabaseApi.setTaskAssignees(id, userIds);
     return request<{ task: ApiTask }>(`/api/tasks/${encodeURIComponent(id)}/assignees`, {
       method: "PATCH",
       body: { userIds },
@@ -213,12 +237,14 @@ export const taskflowApi = {
     );
   },
   async updateChecklistItem(id: string, input: { label?: string; completed?: boolean }) {
+    if (backend === "supabase") return supabaseApi.updateChecklistItem(id, input);
     return request<{ item: ApiChecklistItem }>(`/api/checklist/${encodeURIComponent(id)}`, {
       method: "PATCH",
       body: input,
     });
   },
   async deleteChecklistItem(id: string) {
+    if (backend === "supabase") return supabaseApi.deleteChecklistItem(id);
     await request<void>(`/api/checklist/${encodeURIComponent(id)}`, { method: "DELETE" });
   },
   async reorderChecklist(taskId: string, ids: string[]) {
@@ -231,9 +257,11 @@ export const taskflowApi = {
     );
   },
   async listComments(taskId: string) {
+    if (backend === "supabase") return supabaseApi.listComments(taskId);
     return request<{ comments: ApiComment[] }>(`/api/tasks/${encodeURIComponent(taskId)}/comments`);
   },
   async createComment(taskId: string, body: string) {
+    if (backend === "supabase") return supabaseApi.createComment(taskId, body);
     return request<{ comment: ApiComment }>(`/api/tasks/${encodeURIComponent(taskId)}/comments`, {
       method: "POST",
       body: { body },

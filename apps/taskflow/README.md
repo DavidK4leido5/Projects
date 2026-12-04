@@ -72,6 +72,10 @@ Task progress is derived from checklist completion with `getTaskProgress()`. It 
 
 All endpoints require a Supabase access token in the `Authorization` header.
 
+## Data mode
+
+Local development uses the Go API (`VITE_API_URL`). The Vercel production project currently sets `VITE_DATA_MODE=supabase` so the UI reads and writes Supabase directly until the Render service is redeployed with the new API revision. Remove that env var to switch production back to the Go API.
+
 ## Data flow
 
 `AuthGate` owns the Supabase session. After sign-in, it loads `/api/bootstrap` into the live data store, then renders the routed app. Page mutations call the API and keep optimistic local state.
