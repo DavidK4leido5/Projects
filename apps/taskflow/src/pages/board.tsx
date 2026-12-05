@@ -1,4 +1,5 @@
 import { lazy, Suspense, useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useParams, useRouter } from "@/lib/navigation";
 import { LayoutGrid, SearchX } from "lucide-react";
 import { toast } from "sonner";
@@ -6,6 +7,7 @@ import { BoardHeader } from "@/components/kanban/board-header";
 import { BoardSkeleton } from "@/components/kanban/board-skeleton";
 import { BoardToolbar } from "@/components/kanban/board-toolbar";
 import { filterTasks, hasActiveFilters, sortTasks } from "@/components/kanban/filters";
+import { mapTask, type WorkspaceData } from "@/lib/mappers";
 import { ListView } from "@/components/kanban/list-view";
 import { MobileBoard, MobileFab, MobileToolbar } from "@/components/kanban/mobile-board";
 import { NewTaskForm } from "@/components/kanban/new-task-form";
@@ -34,6 +36,7 @@ import {
   useUpdateBoard,
   useUpdateTask,
   useWorkspace,
+  workspaceKey,
 } from "@/hooks/use-workspace";
 import type { Task, TaskStatus } from "@/types/task";
 
@@ -135,6 +138,7 @@ export default function BoardPage() {
   const [actionsTaskId, setActionsTaskId] = useState<string | null>(null);
   const [pendingMove, setPendingMove] = useState<PendingMove | null>(null);
   const isDesktop = useMediaQuery("(min-width: 1024px)");
+  const queryClient = useQueryClient();
   const { can } = usePermissions();
   const canCreateTask = can(ACTIONS.taskCreate, { boardId });
   const canDeleteTask = can(ACTIONS.taskDelete, { boardId });
@@ -190,6 +194,17 @@ export default function BoardPage() {
         dueAt: values.dueDate ? values.dueDate + "T12:00:00.000Z" : null,
       });
 
+      const memberMap = new Map(members.map((member) => [member.id, member]));
+      const createdTask = mapTask(created, memberMap);
+      queryClient.setQueryData<WorkspaceData>([...workspaceKey, currentUser.id], (current) =>
+        current
+          ? {
+              ...current,
+              tasks: [...current.tasks.filter((task) => task.id !== createdTask.id), createdTask],
+            }
+          : current,
+      );
+
       for (const item of values.checklist) {
         await addChecklistItem.mutateAsync({ taskId: created.id, label: item.label });
       }
@@ -203,20 +218,6 @@ export default function BoardPage() {
       toast.success("Task created");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not create the task");
-    }
-  }
-
-  async function handleQuickAdd(status: TaskStatus, title: string) {
-    if (!canCreateTask) return;
-    try {
-      await createTask.mutateAsync({
-        boardId,
-        title,
-        status,
-        priority: "medium",
-      });
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not add the task");
     }
   }
 
@@ -398,7 +399,7 @@ export default function BoardPage() {
                   boardId={boardId}
                   tasks={visibleTasks}
                   onMoveTask={handleMoveTask}
-                  onQuickAdd={handleQuickAdd}
+                  onNewTask={openNewTask}
                   onActions={(task) => setActionsTaskId(task.id)}
                   onSort={handleColumnSort}
                   canQuickAdd={canCreateTask}

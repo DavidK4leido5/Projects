@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { MoreHorizontal, Plus } from "lucide-react";
 import { useDroppable } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
@@ -12,7 +12,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 import { getTaskStatusLabel } from "@/lib/task-utils";
@@ -28,8 +27,8 @@ interface KanbanColumnProps {
   isOver: boolean;
   showGhost: boolean;
   onActions: (task: Task) => void;
-  /** INTEGRATION: creates the task through the create-task mutation. */
-  onQuickAdd: (status: TaskStatus, title: string) => void;
+  /** Opens the create-task modal with this column preselected. */
+  onNewTask: (status: TaskStatus) => void;
   /** INTEGRATION: applies a board-wide ordering change. */
   onSort: (sort: "priority" | "due") => void;
   canQuickAdd?: boolean;
@@ -42,14 +41,11 @@ export function KanbanColumn({
   isOver,
   showGhost,
   onActions,
-  onQuickAdd,
+  onNewTask,
   onSort,
   canQuickAdd = true,
 }: KanbanColumnProps) {
   const label = getTaskStatusLabel(status);
-  const [adding, setAdding] = useState(false);
-  const [draft, setDraft] = useState("");
-  const inputRef = useRef<HTMLInputElement>(null);
   const { setNodeRef } = useDroppable({ id: status, data: { type: "column", status } });
   const virtualized = tasks.length > KANBAN_VIRTUALIZATION_THRESHOLD;
   const [scrollElement, setScrollElement] = useState<HTMLDivElement | null>(null);
@@ -61,27 +57,6 @@ export function KanbanColumn({
     gap: 8,
     overscan: 6,
   });
-
-  function openQuickAdd() {
-    setAdding(true);
-    requestAnimationFrame(() => inputRef.current?.focus());
-  }
-
-  function closeQuickAdd() {
-    setAdding(false);
-    setDraft("");
-  }
-
-  function commitQuickAdd() {
-    const title = draft.trim();
-    if (!title) {
-      closeQuickAdd();
-      return;
-    }
-    onQuickAdd(status, title);
-    setDraft("");
-    requestAnimationFrame(() => inputRef.current?.focus());
-  }
 
   return (
     <section
@@ -107,10 +82,14 @@ export function KanbanColumn({
               <MoreHorizontal className="size-3.5" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-44">
-              <DropdownMenuItem onClick={openQuickAdd}>
-                <Plus className="size-3.5" /> Add task
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
+              {canQuickAdd ? (
+                <>
+                  <DropdownMenuItem onClick={() => onNewTask(status)}>
+                    <Plus className="size-3.5" /> Add task
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                </>
+              ) : null}
               <DropdownMenuItem onClick={() => onSort("priority")}>
                 Sort by priority
               </DropdownMenuItem>
@@ -123,7 +102,7 @@ export function KanbanColumn({
               variant="ghost"
               size="icon-xs"
               aria-label={`Add task to ${label}`}
-              onClick={openQuickAdd}
+              onClick={() => onNewTask(status)}
               className="text-muted-foreground hover:bg-background/80"
             >
               <Plus />
@@ -131,31 +110,6 @@ export function KanbanColumn({
           ) : null}
         </div>
       </header>
-
-      {adding && canQuickAdd ? (
-        <div className="px-2.5 pb-2">
-          <Input
-            ref={inputRef}
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                commitQuickAdd();
-              } else if (event.key === "Escape") {
-                event.preventDefault();
-                closeQuickAdd();
-              }
-            }}
-            onBlur={() => {
-              if (!draft.trim()) closeQuickAdd();
-            }}
-            placeholder="Task title, press Enter"
-            aria-label={`New task in ${label}`}
-            className="h-8 border-border/70 bg-card text-[13px] shadow-xs"
-          />
-        </div>
-      ) : null}
 
       <div className="relative min-h-0 flex-1">
         {virtualized ? (
@@ -212,7 +166,7 @@ export function KanbanColumn({
               {tasks.length === 0 && !showGhost && canQuickAdd ? (
                 <button
                   type="button"
-                  onClick={openQuickAdd}
+                  onClick={() => onNewTask(status)}
                   className="flex h-24 flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-border text-[11px] font-medium text-muted-foreground transition-colors hover:border-foreground/25 hover:text-foreground"
                 >
                   <Plus className="size-4" aria-hidden="true" />

@@ -26,8 +26,8 @@ interface KanbanBoardProps {
   tasks: Task[];
   /** INTEGRATION: persist the new status + destination index, then revalidate. */
   onMoveTask: (taskId: string, status: TaskStatus, index: number) => void;
-  /** INTEGRATION: create the task from a column quick add. */
-  onQuickAdd: (status: TaskStatus, title: string) => void;
+  /** Opens the create-task modal with the clicked column preselected. */
+  onNewTask: (status: TaskStatus) => void;
   onActions: (task: Task) => void;
   onSort: (sort: "priority" | "due") => void;
   /** Quick-add is a task:create action. Dragging remains enabled for all members. */
@@ -44,7 +44,7 @@ export function KanbanBoard({
   boardId,
   tasks,
   onMoveTask,
-  onQuickAdd,
+  onNewTask,
   onActions,
   onSort,
   canQuickAdd = true,
@@ -137,7 +137,7 @@ export function KanbanBoard({
             isOver={overStatus === status}
             showGhost={Boolean(activeTask && overStatus === status && activeTask.status !== status)}
             onActions={onActions}
-            onQuickAdd={onQuickAdd}
+            onNewTask={onNewTask}
             onSort={onSort}
             canQuickAdd={canQuickAdd}
           />
