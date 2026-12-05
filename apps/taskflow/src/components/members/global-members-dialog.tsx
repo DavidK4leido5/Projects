@@ -168,7 +168,7 @@ function WorkspaceMembersBody() {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-4 p-5">
+    <div className="flex h-full min-h-0 flex-col gap-3 p-5">
       <div className="flex shrink-0 items-center justify-between gap-2">
         <p className="text-[11px] text-muted-foreground">
           {total} {total === 1 ? "person" : "people"} in this workspace
@@ -217,7 +217,7 @@ function WorkspaceMembersBody() {
             </p>
           </div>
         ) : (
-          <ul className="space-y-0.5" aria-label="Workspace members">
+          <ul aria-label="Workspace members">
             {members.map((member) => (
               <WorkspaceMemberRow
                 key={member.id}
@@ -264,7 +264,7 @@ function GlobalMembersSkeleton() {
 export function GlobalMembersDialog({ open, onOpenChange }: GlobalMembersDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex h-[min(88dvh,640px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[540px]">
+      <DialogContent className="flex h-[min(95dvh,680px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[540px]">
         <DialogHeader className="shrink-0 border-b border-border/70 px-5 py-4">
           <DialogTitle className="text-[15px] font-semibold tracking-tight">
             Workspace members
