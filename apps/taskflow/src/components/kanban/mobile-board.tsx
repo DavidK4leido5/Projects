@@ -12,7 +12,7 @@ import { getBoardIcon } from "@/lib/icon-map";
 import { getTaskStatusLabel } from "@/lib/task-utils";
 import { cn } from "@/lib/utils";
 import { TASK_STATUSES } from "@/types/task";
-import type { Board } from "@/types/board";
+import { isPersonalBoard, type Board } from "@/types/board";
 import type { Member, Task, TaskLabel, TaskStatus } from "@/types/task";
 import { FilterPanel } from "./filter-panel";
 import { countActiveFilters } from "./filters";
@@ -57,7 +57,8 @@ export function MobileToolbar({
       <div className="flex h-10 items-center gap-1 px-3 sm:px-4">
         <TintedIconTile icon={Icon} tint={board.tint} size="sm" />
         <p className="min-w-0 flex-1 truncate px-1 text-[11px] text-muted-foreground">
-          {taskTotal} {taskTotal === 1 ? "task" : "tasks"} · {board.members.length} members
+          {taskTotal} {taskTotal === 1 ? "task" : "tasks"} ·{" "}
+          {isPersonalBoard(board) ? "Private" : board.members.length + " members"}
         </p>
 
         <div

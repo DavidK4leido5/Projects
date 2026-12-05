@@ -16,6 +16,7 @@ import { PriorityBadge } from "@/components/shared/priority-badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { dueTone, formatDueDate, getChecklistCount, getTaskProgress } from "@/lib/task-utils";
+import { useTaskPermissions } from "@/hooks/use-task-permissions";
 import { useCommentsUiStore } from "@/stores/comments-ui-store";
 import type { Task } from "@/types/task";
 
@@ -42,6 +43,9 @@ export function TaskCard({
   const tone = dueTone(task);
   const isDone = task.status === "done";
   const openComments = useCommentsUiStore((state) => state.open);
+  // Personal boards have no comment surfaces at all; the task page and the
+  // drawer read the same policy so there is one source of truth.
+  const { canViewComments } = useTaskPermissions(task, boardId);
   const href = `/boards/${boardId}/tasks/${task.id}`;
   const labels = Array.from(new Map(task.labels.map((label) => [label.id, label])).values());
 
@@ -167,20 +171,22 @@ export function TaskCard({
             {task.attachmentsCount}
           </span>
         ) : null}
-        <button
-          type="button"
-          onClick={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            openComments(task.id);
-          }}
-          className="relative z-10 inline-flex h-5 items-center gap-0.5 rounded-md bg-muted px-1.5 text-[10px] font-medium text-muted-foreground transition-colors hover:bg-muted-foreground/15 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-          title={task.commentsCount > 0 ? `${task.commentsCount} comments` : "Open comments"}
-          aria-label={`Open comments for ${task.title}`}
-        >
-          <MessageSquare className="size-3" aria-hidden="true" />
-          {task.commentsCount > 0 ? task.commentsCount : null}
-        </button>
+        {canViewComments ? (
+          <button
+            type="button"
+            onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              openComments(task.id);
+            }}
+            className="relative z-10 inline-flex h-5 items-center gap-0.5 rounded-md bg-muted px-1.5 text-[10px] font-medium text-muted-foreground transition-colors hover:bg-muted-foreground/15 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+            title={task.commentsCount > 0 ? `${task.commentsCount} comments` : "Open comments"}
+            aria-label={`Open comments for ${task.title}`}
+          >
+            <MessageSquare className="size-3" aria-hidden="true" />
+            {task.commentsCount > 0 ? task.commentsCount : null}
+          </button>
+        ) : null}
         <span className="ml-auto flex shrink-0 items-center">
           {task.assignees.length > 0 ? (
             <AvatarGroup members={task.assignees} max={3} />
@@ -203,9 +209,15 @@ interface SortableTaskCardProps {
   task: Task;
   boardId: string;
   onActions: (task: Task) => void;
+  canDrag?: boolean;
 }
 
-export function SortableTaskCard({ task, boardId, onActions }: SortableTaskCardProps) {
+export function SortableTaskCard({
+  task,
+  boardId,
+  onActions,
+  canDrag = true,
+}: SortableTaskCardProps) {
   const {
     attributes,
     listeners,
@@ -214,7 +226,7 @@ export function SortableTaskCard({ task, boardId, onActions }: SortableTaskCardP
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: task.id, data: { type: "task", status: task.status } });
+  } = useSortable({ id: task.id, data: { type: "task", status: task.status }, disabled: !canDrag });
 
   return (
     <div
@@ -225,8 +237,11 @@ export function SortableTaskCard({ task, boardId, onActions }: SortableTaskCardP
       <div
         ref={setActivatorNodeRef}
         {...attributes}
-        {...listeners}
-        className="cursor-grab touch-manipulation rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring/60 active:cursor-grabbing"
+        {...(canDrag ? listeners : {})}
+        className={cn(
+          "touch-manipulation rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
+          canDrag ? "cursor-grab active:cursor-grabbing" : "cursor-default",
+        )}
       >
         <TaskCard task={task} boardId={boardId} onActions={onActions} dragging={isDragging} />
       </div>

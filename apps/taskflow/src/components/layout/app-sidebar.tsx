@@ -45,6 +45,7 @@ import {
 } from "@/components/ui/sidebar";
 import { AvatarGroup } from "@/components/shared/avatar-group";
 import { GlobalAdminMembersDialog } from "@/components/members";
+import { useNotificationUnreadCount } from "@/hooks/use-notifications";
 import { useWorkspace } from "@/hooks/use-workspace";
 import { usePermissions } from "@/hooks/use-permissions";
 import { ACTIONS } from "@/permissions/policy";
@@ -85,9 +86,10 @@ function SidebarNavItem({ href, label, icon: Icon, active, badge }: SidebarNavIt
         {badge ? (
           <Badge
             variant="secondary"
+            aria-label={`${badge} unread notification${badge === 1 ? "" : "s"}`}
             className="ml-auto h-5 min-w-5 justify-center rounded-full border-0 bg-foreground/[0.06] px-1.5 text-[10px] font-medium text-muted-foreground tabular-nums group-data-[collapsible=icon]:hidden"
           >
-            {badge}
+            {badge > 99 ? "99+" : badge}
           </Badge>
         ) : null}
       </SidebarMenuButton>
@@ -99,16 +101,13 @@ export function AppSidebar() {
   const pathname = usePathname();
   const router = useRouter();
   const { setOpen: setCommandOpen } = useCommandMenu();
-  const { boards, currentUser, members, tasks } = useWorkspace();
+  const { boards, currentUser, members } = useWorkspace();
   const { can, isAdmin } = usePermissions();
+  const unreadCount = useNotificationUnreadCount();
   const canCreateBoard = can(ACTIONS.boardCreate);
   const [pinnedOpen, setPinnedOpen] = useState(true);
   const [membersOpen, setMembersOpen] = useState(false);
 
-  const inboxCount = tasks.filter(
-    (task) =>
-      task.status === "in_review" && task.assignees.some((member) => member.id === currentUser.id),
-  ).length;
   const pinnedBoards = boards.filter((board) => board.pinned);
 
   const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
@@ -201,7 +200,7 @@ export function AppSidebar() {
                     label="Inbox"
                     icon={Inbox}
                     active={isActive("/inbox")}
-                    badge={inboxCount}
+                    badge={unreadCount}
                   />
                 </SidebarMenu>
               </SidebarGroupContent>

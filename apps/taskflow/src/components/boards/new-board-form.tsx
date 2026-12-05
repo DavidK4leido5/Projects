@@ -20,7 +20,13 @@ import { EMPTY_STATUS_COUNTS } from "@/lib/board-utils";
 import { boardIconMap } from "@/lib/icon-map";
 import { tintStyles } from "@/lib/tone-styles";
 import { cn } from "@/lib/utils";
-import { BOARD_TINTS, type Board, type BoardTint } from "@/types/board";
+import {
+  BOARD_KINDS,
+  BOARD_TINTS,
+  type Board,
+  type BoardKind,
+  type BoardTint,
+} from "@/types/board";
 import type { Member } from "@/types/task";
 import { BoardCard } from "./board-card";
 import { BOARD_KIND_LABEL, BOARD_KIND_OPTIONS } from "./board-display";
@@ -43,7 +49,7 @@ export interface NewBoardInput {
   tint: BoardTint;
 }
 
-const DEFAULT_VALUES: NewBoardFormValues = {
+const BASE_DEFAULT_VALUES: NewBoardFormValues = {
   name: "",
   description: "",
   kind: "team",
@@ -68,6 +74,8 @@ interface NewBoardFormProps {
   onOpenChange: (open: boolean) => void;
   currentUser: Member;
   pending?: boolean;
+  /** Board kinds the signed-in role may create. USER accounts may only create personal boards. */
+  allowedKinds?: BoardKind[];
   onCreateBoard: (input: NewBoardInput) => Promise<void> | void;
 }
 
@@ -76,11 +84,18 @@ export function NewBoardForm({
   onOpenChange,
   currentUser,
   pending = false,
+  allowedKinds,
   onCreateBoard,
 }: NewBoardFormProps) {
+  // USER accounts only get the personal option; admins and project managers keep all three.
+  const kinds = allowedKinds && allowedKinds.length > 0 ? allowedKinds : [...BOARD_KINDS];
+  const personalOnly = kinds.length === 1 && kinds[0] === "personal";
+  const defaultKind: BoardKind = kinds.length === 1 ? kinds[0] : "team";
+  const defaultValues: NewBoardFormValues = { ...BASE_DEFAULT_VALUES, kind: defaultKind };
+
   const form = useForm<NewBoardFormValues>({
     resolver: zodResolver(newBoardSchema),
-    defaultValues: DEFAULT_VALUES,
+    defaultValues,
     mode: "onSubmit",
     reValidateMode: "onChange",
   });
@@ -88,12 +103,14 @@ export function NewBoardForm({
   const values = useWatch({ control: form.control });
 
   const draftName = values.name?.trim() || "Untitled board";
+  const draftKind = values.kind ?? defaultValues.kind;
   const draftDescription =
     values.description?.trim() ||
-    "Add a short description so the team knows what this board is for.";
-  const draftKind = values.kind ?? DEFAULT_VALUES.kind;
-  const draftIcon = values.icon ?? DEFAULT_VALUES.icon;
-  const draftTint = values.tint ?? DEFAULT_VALUES.tint;
+    (draftKind === "personal"
+      ? "Add a short description for this private board."
+      : "Add a short description so the team knows what this board is for.");
+  const draftIcon = values.icon ?? defaultValues.icon;
+  const draftTint = values.tint ?? defaultValues.tint;
 
   const previewBoard: Board = {
     id: "new-board-preview",
@@ -112,7 +129,7 @@ export function NewBoardForm({
   };
 
   function handleOpenChange(next: boolean) {
-    if (!next) form.reset(DEFAULT_VALUES);
+    if (!next) form.reset(defaultValues);
     onOpenChange(next);
   }
 
@@ -121,11 +138,11 @@ export function NewBoardForm({
       await onCreateBoard({
         name: input.name,
         description: input.description,
-        kind: input.kind,
+        kind: kinds.includes(input.kind) ? input.kind : defaultKind,
         icon: input.icon,
         tint: input.tint,
       });
-      form.reset(DEFAULT_VALUES);
+      form.reset(defaultValues);
       onOpenChange(false);
     } catch {
       // The page owns the error toast; keep the form open so the user can retry.
@@ -137,7 +154,11 @@ export function NewBoardForm({
       open={open}
       onOpenChange={handleOpenChange}
       title="New board"
-      description="Create a focused space for a project, a team, or a personal list."
+      description={
+        personalOnly
+          ? "Create a private board that only you can see."
+          : "Create a focused space for a project, a team, or a personal list."
+      }
       className="max-md:pb-[calc(4.5rem+env(safe-area-inset-bottom))]"
       footer={
         <div className="flex items-center justify-end gap-2">
@@ -239,37 +260,42 @@ export function NewBoardForm({
                   aria-label="Board type"
                   className="flex w-full items-stretch gap-0 rounded-lg border border-input bg-muted/40 p-0.5"
                 >
-                  {BOARD_KIND_OPTIONS.map((option) => {
-                    const selected = field.value === option.value;
-                    return (
-                      <ToggleGroupItem
-                        key={option.value}
-                        value={option.value}
-                        className={cn(
-                          "min-h-11 flex-1 flex-col gap-0.5 rounded-md px-2 py-1.5 hover:bg-transparent aria-pressed:bg-foreground aria-pressed:text-background aria-pressed:hover:bg-foreground/90",
-                          selected ? "text-background" : "text-muted-foreground",
-                        )}
-                      >
-                        <span
+                  {BOARD_KIND_OPTIONS.filter((option) => kinds.includes(option.value)).map(
+                    (option) => {
+                      const selected = field.value === option.value;
+                      return (
+                        <ToggleGroupItem
+                          key={option.value}
+                          value={option.value}
                           className={cn(
-                            "text-xs font-medium",
+                            "min-h-11 flex-1 flex-col gap-0.5 rounded-md px-2 py-1.5 hover:bg-transparent aria-pressed:bg-foreground aria-pressed:text-background aria-pressed:hover:bg-foreground/90",
                             selected ? "text-background" : "text-muted-foreground",
                           )}
                         >
-                          {option.label}
-                        </span>
-                        <span
-                          className={cn(
-                            "text-[10px] font-normal",
-                            selected ? "text-background/70" : "text-muted-foreground",
-                          )}
-                        >
-                          {option.hint}
-                        </span>
-                      </ToggleGroupItem>
-                    );
-                  })}
+                          <span
+                            className={cn(
+                              "text-xs font-medium",
+                              selected ? "text-background" : "text-muted-foreground",
+                            )}
+                          >
+                            {option.label}
+                          </span>
+                          <span
+                            className={cn(
+                              "text-[10px] font-normal",
+                              selected ? "text-background/70" : "text-muted-foreground",
+                            )}
+                          >
+                            {option.hint}
+                          </span>
+                        </ToggleGroupItem>
+                      );
+                    },
+                  )}
                 </ToggleGroup>
+                {personalOnly ? (
+                  <FormDescription>Only you can open and edit this board.</FormDescription>
+                ) : null}
                 <FormMessage />
               </FormItem>
             )}

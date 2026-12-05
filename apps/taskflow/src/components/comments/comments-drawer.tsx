@@ -7,7 +7,9 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { usePermissions } from "@/hooks/use-permissions";
 import { useWorkspace } from "@/hooks/use-workspace";
+import { ACTIONS } from "@/permissions/policy";
 import { useCommentsUiStore } from "@/stores/comments-ui-store";
 import "./comments.css";
 import { CommentsPanel } from "./comments-panel";
@@ -57,9 +59,12 @@ export function CommentsDrawer() {
     setNewMessagesCount(0);
   }, [clearReply, openTaskId, setNewMessagesCount, setSearch]);
   const { tasks } = useWorkspace();
+  const { can } = usePermissions();
   const task = openTaskId ? tasks.find((item) => item.id === openTaskId) : undefined;
 
-  if (!task) return null;
+  // Personal boards (and any board the policy hides comments on) never mount the
+  // drawer, so no thread, watcher, or mention query runs for them.
+  if (!task || !can(ACTIONS.commentView, { boardId: task.boardId })) return null;
 
   return (
     <Sheet
@@ -71,7 +76,7 @@ export function CommentsDrawer() {
       <SheetContent
         side="right"
         showCloseButton={false}
-        className="w-full gap-0 border-l-border/70 bg-background p-0 sm:max-w-[440px]"
+        className="data-[side=right]:h-dvh data-[side=right]:w-full gap-0 border-l-border/70 bg-background p-0 data-[side=right]:border-l-0 sm:data-[side=right]:max-w-[440px] sm:data-[side=right]:border-l [&_header]:pt-[env(safe-area-inset-top)]"
       >
         <SheetHeader className="sr-only">
           <SheetTitle>Comments</SheetTitle>

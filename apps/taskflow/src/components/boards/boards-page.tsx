@@ -10,7 +10,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { getBoardTaskTotal } from "@/lib/board-utils";
 import { daysUntil } from "@/lib/task-utils";
 import { cn } from "@/lib/utils";
-import type { Board } from "@/types/board";
+import { BOARD_KINDS, type Board, type BoardKind } from "@/types/board";
 import type { Member, Task } from "@/types/task";
 import { BoardCard, BoardRow, CreateBoardCard } from "./board-card";
 import {
@@ -40,6 +40,8 @@ export function BoardsPage({ boards, tasks, currentUser, openNewOnLoad }: Boards
   const [view, setView] = useState<BoardView>("grid");
   const { can, isUser } = usePermissions();
   const canCreateBoard = can(ACTIONS.boardCreate);
+  // USER accounts can only create personal boards; admins and project managers create any kind.
+  const allowedBoardKinds: BoardKind[] = isUser ? ["personal"] : [...BOARD_KINDS];
   const [newBoardOpen, setNewBoardOpen] = useState(openNewOnLoad && canCreateBoard);
   const [isTransitioning, startTransition] = useTransition();
 
@@ -174,7 +176,7 @@ export function BoardsPage({ boards, tasks, currentUser, openNewOnLoad }: Boards
       await createBoard.mutateAsync({
         name: input.name,
         description: input.description,
-        kind: input.kind,
+        kind: isUser ? "personal" : input.kind,
         tint: input.tint,
         icon: input.icon,
       });
@@ -260,10 +262,10 @@ export function BoardsPage({ boards, tasks, currentUser, openNewOnLoad }: Boards
           {hasNoBoards ? (
             <EmptyState
               icon={LayoutGrid}
-              title={isUser ? "No boards assigned" : "No boards yet"}
+              title="No boards yet"
               description={
                 isUser
-                  ? "You haven't been added to any boards yet. Contact your project manager or admin."
+                  ? "Personal boards are private to you. Create one to plan your own tasks, or open a board a project manager shared with you."
                   : "Boards keep related tasks, owners, and progress in one place. Create the first one to get started."
               }
               actionLabel={canCreateBoard ? "Create a board" : undefined}
@@ -272,14 +274,34 @@ export function BoardsPage({ boards, tasks, currentUser, openNewOnLoad }: Boards
           ) : showNoResults ? (
             <EmptyState
               icon={SearchX}
-              title={filter === "archived" ? "Nothing archived" : "No boards match"}
+              title={
+                filter === "archived"
+                  ? "Nothing archived"
+                  : filter === "personal"
+                    ? "No personal boards yet"
+                    : "No boards match"
+              }
               description={
                 filter === "archived"
                   ? "Archived boards stay here until you restore or delete them."
-                  : "Try a different search, or clear the filters to see the whole library."
+                  : filter === "personal"
+                    ? "Personal boards are private to the owner and never show up for anyone else."
+                    : "Try a different search, or clear the filters to see the whole library."
               }
-              actionLabel={isFiltering ? "Clear filters" : undefined}
-              onAction={isFiltering ? handleClearFilters : undefined}
+              actionLabel={
+                filter === "personal" && canCreateBoard
+                  ? "Create a board"
+                  : isFiltering
+                    ? "Clear filters"
+                    : undefined
+              }
+              onAction={
+                filter === "personal" && canCreateBoard
+                  ? () => setNewBoardOpen(true)
+                  : isFiltering
+                    ? handleClearFilters
+                    : undefined
+              }
             />
           ) : view === "grid" ? (
             <div className={GRID_CLASS}>
@@ -329,6 +351,7 @@ export function BoardsPage({ boards, tasks, currentUser, openNewOnLoad }: Boards
           onOpenChange={setNewBoardOpen}
           currentUser={currentUser}
           pending={createBoard.isPending}
+          allowedKinds={allowedBoardKinds}
           onCreateBoard={handleCreateBoard}
         />
       ) : null}

@@ -201,14 +201,18 @@ func (a *API) replaceUserBoards(w http.ResponseWriter, r *http.Request) {
 		if boardID == "" || seen[boardID] {
 			continue
 		}
-		exists, err := a.store.BoardExists(r.Context(), boardID)
+		access, err := a.store.BoardAccessContext(r.Context(), actor.ID, boardID)
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusBadRequest, "one or more boards were not found")
+			return
+		}
 		if err != nil {
 			a.logger.Error("check board", "error", err)
 			writeError(w, http.StatusInternalServerError, "could not check board")
 			return
 		}
-		if !exists {
-			writeError(w, http.StatusBadRequest, "one or more boards were not found")
+		if access.Kind == permissions.BoardKindPersonal {
+			writeError(w, http.StatusForbidden, "personal boards are private and cannot be assigned")
 			return
 		}
 		seen[boardID] = true

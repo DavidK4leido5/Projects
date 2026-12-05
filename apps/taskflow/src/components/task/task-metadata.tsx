@@ -31,7 +31,12 @@ interface TaskMetadataProps {
   board: Board;
   labels: TaskLabel[];
   currentUser: Member;
+  /** Whether the assignee picker is interactive at all. */
+  canAssign: boolean;
   canAssignOthers: boolean;
+  canEditPriority: boolean;
+  canEditDueDate: boolean;
+  canEditLabels: boolean;
   canEditDeveloperFields: boolean;
   developerFieldsDisabledReason?: string;
   variant: "sidebar" | "accordion";
@@ -67,11 +72,12 @@ function AssigneesField({
   task,
   board,
   currentUser,
+  canAssign,
   canAssignOthers,
   onAssigneesChange,
 }: Pick<
   TaskMetadataProps,
-  "task" | "board" | "currentUser" | "canAssignOthers" | "onAssigneesChange"
+  "task" | "board" | "currentUser" | "canAssign" | "canAssignOthers" | "onAssigneesChange"
 >) {
   return (
     <AssigneePicker
@@ -80,6 +86,7 @@ function AssigneesField({
       onChange={onAssigneesChange}
       canAssignOthers={canAssignOthers}
       currentUser={currentUser}
+      disabled={!canAssign}
     />
   );
 }
@@ -87,13 +94,16 @@ function AssigneesField({
 function PriorityField({
   priority,
   onPriorityChange,
+  disabled = false,
 }: {
   priority: Priority;
   onPriorityChange: (priority: Priority) => void;
+  disabled?: boolean;
 }) {
   return (
     <Select
       value={priority}
+      disabled={disabled}
       onValueChange={(value) => {
         if (value) onPriorityChange(value);
       }}
@@ -125,12 +135,23 @@ function PriorityField({
 function DueDateField({
   dueDate,
   onDueDateChange,
+  disabled = false,
 }: {
   dueDate?: string;
   onDueDateChange: (value?: string) => void;
+  disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const selected = dueDate ? new Date(dueDate) : undefined;
+
+  if (disabled) {
+    return (
+      <span className="flex h-7 items-center gap-1.5 px-1 text-[12px] text-muted-foreground">
+        <CalendarDays className="size-3.5 shrink-0" aria-hidden="true" />
+        {dueDate ? formatFullDate(dueDate) : "No due date"}
+      </span>
+    );
+  }
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -190,11 +211,26 @@ function LabelChip({ label }: { label: TaskLabel }) {
   );
 }
 
+function LabelChips({ labels }: { labels: TaskLabel[] }) {
+  if (labels.length === 0) {
+    return <span className="px-1 text-[12px] text-muted-foreground">No labels</span>;
+  }
+  return (
+    <span className="flex flex-wrap items-center gap-1 px-1">
+      {labels.map((label) => (
+        <LabelChip key={label.id} label={label} />
+      ))}
+    </span>
+  );
+}
+
 function LabelsField({
   task,
   labels,
   onToggleLabel,
-}: Pick<TaskMetadataProps, "task" | "labels" | "onToggleLabel">) {
+  disabled = false,
+}: Pick<TaskMetadataProps, "task" | "labels" | "onToggleLabel"> & { disabled?: boolean }) {
+  if (disabled) return <LabelChips labels={task.labels} />;
   return (
     <Popover>
       <PopoverTrigger
@@ -347,18 +383,32 @@ function DetailsFields(props: TaskMetadataProps) {
           task={props.task}
           board={props.board}
           currentUser={props.currentUser}
+          canAssign={props.canAssign}
           canAssignOthers={props.canAssignOthers}
           onAssigneesChange={props.onAssigneesChange}
         />
       </MetadataRow>
       <MetadataRow label="Priority">
-        <PriorityField priority={props.task.priority} onPriorityChange={props.onPriorityChange} />
+        <PriorityField
+          priority={props.task.priority}
+          onPriorityChange={props.onPriorityChange}
+          disabled={!props.canEditPriority}
+        />
       </MetadataRow>
       <MetadataRow label="Due date">
-        <DueDateField dueDate={props.task.dueDate} onDueDateChange={props.onDueDateChange} />
+        <DueDateField
+          dueDate={props.task.dueDate}
+          onDueDateChange={props.onDueDateChange}
+          disabled={!props.canEditDueDate}
+        />
       </MetadataRow>
       <MetadataRow label="Labels">
-        <LabelsField task={props.task} labels={props.labels} onToggleLabel={props.onToggleLabel} />
+        <LabelsField
+          task={props.task}
+          labels={props.labels}
+          onToggleLabel={props.onToggleLabel}
+          disabled={!props.canEditLabels}
+        />
       </MetadataRow>
       <MetadataRow label="Created">
         <span className="inline-flex h-7 items-center px-1 text-[12px] text-muted-foreground">
@@ -430,15 +480,24 @@ export function TaskMetadata(props: TaskMetadataProps) {
             task={props.task}
             board={props.board}
             currentUser={props.currentUser}
+            canAssign={props.canAssign}
             canAssignOthers={props.canAssignOthers}
             onAssigneesChange={props.onAssigneesChange}
           />
         </AccordionRow>
         <AccordionRow value="priority" title="Priority">
-          <PriorityField priority={props.task.priority} onPriorityChange={props.onPriorityChange} />
+          <PriorityField
+            priority={props.task.priority}
+            onPriorityChange={props.onPriorityChange}
+            disabled={!props.canEditPriority}
+          />
         </AccordionRow>
         <AccordionRow value="due-date" title="Due date">
-          <DueDateField dueDate={props.task.dueDate} onDueDateChange={props.onDueDateChange} />
+          <DueDateField
+            dueDate={props.task.dueDate}
+            onDueDateChange={props.onDueDateChange}
+            disabled={!props.canEditDueDate}
+          />
         </AccordionRow>
         {isDeveloperTask ? (
           <AccordionRow value="development" title="Development">
@@ -450,6 +509,7 @@ export function TaskMetadata(props: TaskMetadataProps) {
             task={props.task}
             labels={props.labels}
             onToggleLabel={props.onToggleLabel}
+            disabled={!props.canEditLabels}
           />
         </AccordionRow>
         <AccordionRow value="more" title="Created & board">

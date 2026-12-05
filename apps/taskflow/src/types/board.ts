@@ -26,3 +26,8 @@ export interface Board {
   taskCounts: Record<TaskStatus, number>;
   progress: number;
 }
+
+/** Personal boards are private to a single owner; team and project boards are collaborative. */
+export function isPersonalBoard(board: Pick<Board, "kind">): boolean {
+  return board.kind === "personal";
+}

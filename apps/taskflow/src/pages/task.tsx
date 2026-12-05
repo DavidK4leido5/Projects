@@ -24,8 +24,7 @@ import { TaskPageError, TaskPageSkeleton } from "@/components/task/task-page-sta
 import { TaskTopBar } from "@/components/task/task-top-bar";
 import { getChecklistCount, getTaskProgress } from "@/lib/task-utils";
 import { useCommentsUiStore } from "@/stores/comments-ui-store";
-import { usePermissions } from "@/hooks/use-permissions";
-import { ACTIONS } from "@/permissions/policy";
+import { useTaskPermissions } from "@/hooks/use-task-permissions";
 import type { Member, Priority, Task, TaskLabel, TaskStatus } from "@/types/task";
 import type { Board } from "@/types/board";
 
@@ -81,22 +80,25 @@ function TaskDetail({
   const reorderChecklist = useReorderChecklist();
   const setTaskLabels = useSetTaskLabels();
   const setTaskAssignees = useSetTaskAssignees();
-  const permissions = usePermissions();
   const currentUser = workspace.currentUser;
-  const canUpdateField = (field: string) =>
-    permissions.can(ACTIONS.taskUpdate, { boardId: board.id, changedFields: [field] });
-  const canEditTitle = canUpdateField("title");
-  const canUpdateStatus = canUpdateField("status");
-  const canDeleteTask = permissions.can(ACTIONS.taskDelete, { boardId: board.id });
-  const canDuplicateTask = permissions.can(ACTIONS.taskCreate, { boardId: board.id });
-  const canAssignOthers = permissions.can(ACTIONS.taskAssignOthers, { boardId: board.id });
-  const canAssignSelf = permissions.can(ACTIONS.taskAssignSelf, {
-    boardId: board.id,
-    targetUserId: currentUser.id,
-  });
+  const perms = useTaskPermissions(task, board.id);
+  const canEditTitle = perms.canUpdateField("title");
+  const canUpdateStatus = perms.canUpdateStatus;
+  const canDeleteTask = perms.canDeleteTask;
+  const canDuplicateTask = perms.canCreateTask;
+  const canAssignOthers = perms.canAssignOthers;
+  const canAssignSelf = perms.canAssignSelf;
+  const canEditPriority = perms.canUpdateField("priority");
+  const canEditDueDate = perms.canUpdateField("dueAt");
+  const canEditDescription = perms.canUpdateField("description");
+  const canManageLabels = perms.canManageLabels;
+  const canManageChecklist = perms.canManageChecklist;
+  const canManageAttachments = perms.canManageAttachments;
+  const canSetAssignees = perms.canSetAssignees;
+  const canViewComments = perms.canViewComments;
+  const canAssign = canAssignOthers || canAssignSelf;
   const isDeveloperTask = task.taskType === "developer";
-  const isAssignee = task.assignees.some((assignee) => assignee.id === currentUser.id);
-  const canEditDeveloperFields = !permissions.isUser || isAssignee;
+  const canEditDeveloperFields = perms.canEditDeveloperFields;
   const developerFieldsDisabledReason = canEditDeveloperFields
     ? undefined
     : "Only assignees can edit developer fields.";
@@ -122,6 +124,7 @@ function TaskDetail({
   }
 
   function updatePriority(priority: Priority) {
+    if (!canEditPriority) return;
     updateTask.mutate(
       { id: task.id, input: { priority } },
       { onError: (error) => toast.error(errorMessage(error, "Could not update priority")) },
@@ -129,6 +132,7 @@ function TaskDetail({
   }
 
   function updateDueDate(dueDate?: string) {
+    if (!canEditDueDate) return;
     updateTask.mutate(
       {
         id: task.id,
@@ -139,6 +143,7 @@ function TaskDetail({
   }
 
   function updateDescription(description: string) {
+    if (!canEditDescription) return;
     updateTask.mutate(
       { id: task.id, input: { description } },
       { onError: (error) => toast.error(errorMessage(error, "Could not save the description")) },
@@ -156,7 +161,8 @@ function TaskDetail({
   }
 
   function updateAssignees(assignees: Member[]) {
-    if (!canAssignOthers && !canAssignSelf) return;
+    const nextIds = assignees.map((member) => member.id);
+    if (!canSetAssignees(nextIds)) return;
     setTaskAssignees.mutate(
       { taskId: task.id, userIds: assignees.map((member) => member.id) },
       { onError: (error) => toast.error(errorMessage(error, "Could not update assignees")) },
@@ -164,6 +170,7 @@ function TaskDetail({
   }
 
   function toggleLabel(label: TaskLabel) {
+    if (!canManageLabels) return;
     const active = task.labels.some((item) => item.id === label.id);
     const labelIds = active
       ? task.labels.filter((item) => item.id !== label.id).map((item) => item.id)
@@ -175,6 +182,7 @@ function TaskDetail({
   }
 
   function toggleChecklistItem(itemId: string, completed: boolean) {
+    if (!canManageChecklist) return;
     const completesAll =
       completed &&
       task.checklist.length > 0 &&
@@ -192,6 +200,7 @@ function TaskDetail({
   }
 
   function addChecklistItems(labels: string[]) {
+    if (!canManageChecklist) return;
     for (const label of labels) {
       addChecklistItem.mutate(
         { taskId: task.id, label },
@@ -201,6 +210,7 @@ function TaskDetail({
   }
 
   function updateChecklistItemLabel(itemId: string, label: string) {
+    if (!canManageChecklist) return;
     updateChecklistItem.mutate(
       { id: itemId, input: { label } },
       { onError: (error) => toast.error(errorMessage(error, "Could not update the checklist")) },
@@ -208,7 +218,7 @@ function TaskDetail({
   }
 
   function updateChecklistCommit(itemId: string, commitSha: string) {
-    if (!canEditDeveloperFields) return;
+    if (!canManageChecklist || !canEditDeveloperFields) return;
     updateChecklistItem.mutate(
       { id: itemId, input: { commitSha } },
       { onError: (error) => toast.error(errorMessage(error, "Could not save the commit")) },
@@ -216,12 +226,14 @@ function TaskDetail({
   }
 
   function deleteChecklistItemById(itemId: string) {
+    if (!canManageChecklist) return;
     deleteChecklistItem.mutate(itemId, {
       onError: (error) => toast.error(errorMessage(error, "Could not delete the checklist item")),
     });
   }
 
   function persistChecklistOrder(items: Task["checklist"]) {
+    if (!canManageChecklist) return;
     reorderChecklist.mutate(
       { taskId: task.id, ids: items.map((item) => item.id) },
       { onError: (error) => toast.error(errorMessage(error, "Could not reorder the checklist")) },
@@ -265,6 +277,11 @@ function TaskDetail({
     );
   }
 
+  function openTaskComments() {
+    if (!canViewComments) return;
+    openComments(task.id);
+  }
+
   async function handleCopyLink() {
     try {
       await navigator.clipboard.writeText(window.location.href);
@@ -306,8 +323,8 @@ function TaskDetail({
         onDuplicate={handleDuplicate}
         onCopyLink={handleCopyLink}
         onDelete={handleDelete}
-        onOpenComments={() => openComments(task.id)}
-        commentCount={task.commentsCount}
+        onOpenComments={canViewComments ? openTaskComments : undefined}
+        commentCount={canViewComments ? task.commentsCount : 0}
         pending={actionPending}
         canDuplicate={canDuplicateTask}
         canDelete={canDeleteTask}
@@ -324,6 +341,7 @@ function TaskDetail({
             onTitleChange={updateTitle}
             onStatusChange={updateStatus}
             canEditTitle={canEditTitle}
+            canChangeStatus={canUpdateStatus}
             pending={updateTask.isPending}
           />
 
@@ -341,6 +359,7 @@ function TaskDetail({
                 onReorder={reorderChecklistItems}
                 onMove={moveChecklistItem}
                 onCommitChange={updateChecklistCommit}
+                canEdit={canManageChecklist}
               />
             </div>
 
@@ -351,7 +370,11 @@ function TaskDetail({
                 board={board}
                 labels={workspace.labels}
                 currentUser={currentUser}
+                canAssign={canAssign}
                 canAssignOthers={canAssignOthers}
+                canEditPriority={canEditPriority}
+                canEditDueDate={canEditDueDate}
+                canEditLabels={canManageLabels}
                 canEditDeveloperFields={canEditDeveloperFields}
                 developerFieldsDisabledReason={developerFieldsDisabledReason}
                 onPullRequestUrlChange={updatePullRequestUrl}
@@ -363,8 +386,12 @@ function TaskDetail({
             </div>
 
             <div className="min-w-0 space-y-5 lg:col-start-1 lg:row-start-2 lg:space-y-6">
-              <TaskDescription description={task.description} onSave={updateDescription} />
-              <TaskAttachments task={task} boardId={board.id} />
+              <TaskDescription
+                description={task.description}
+                onSave={updateDescription}
+                canEdit={canEditDescription}
+              />
+              <TaskAttachments task={task} boardId={board.id} canEdit={canManageAttachments} />
             </div>
 
             <aside
@@ -377,7 +404,11 @@ function TaskDetail({
                 board={board}
                 labels={workspace.labels}
                 currentUser={currentUser}
+                canAssign={canAssign}
                 canAssignOthers={canAssignOthers}
+                canEditPriority={canEditPriority}
+                canEditDueDate={canEditDueDate}
+                canEditLabels={canManageLabels}
                 canEditDeveloperFields={canEditDeveloperFields}
                 developerFieldsDisabledReason={developerFieldsDisabledReason}
                 onPullRequestUrlChange={updatePullRequestUrl}
@@ -391,7 +422,7 @@ function TaskDetail({
         </div>
       </div>
 
-      <TaskMobileBar onAdd={addChecklistItems} />
+      {canManageChecklist ? <TaskMobileBar onAdd={addChecklistItems} /> : null}
     </div>
   );
 }

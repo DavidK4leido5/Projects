@@ -59,7 +59,7 @@ func (a *API) patchComment(w http.ResponseWriter, r *http.Request) {
 		if comment.AuthorID != user.ID {
 			action = permissions.ActionCommentUpdateAny
 		}
-		if !a.authorizeBoardAction(r.Context(), w, user, comment.BoardID, action, resource) {
+		if _, ok := a.authorizeTaskAction(r.Context(), w, user, comment.TaskID, action, resource); !ok {
 			return
 		}
 	}
@@ -68,15 +68,19 @@ func (a *API) patchComment(w http.ResponseWriter, r *http.Request) {
 		if comment.AuthorID != user.ID {
 			action = permissions.ActionCommentResolveAny
 		}
-		if !a.authorizeBoardAction(r.Context(), w, user, comment.BoardID, action, resource) {
+		if _, ok := a.authorizeTaskAction(r.Context(), w, user, comment.TaskID, action, resource); !ok {
 			return
 		}
 	}
-	if request.AssigneeID.Set && !a.authorizeBoardAction(r.Context(), w, user, comment.BoardID, permissions.ActionCommentAssign, resource) {
-		return
+	if request.AssigneeID.Set {
+		if _, ok := a.authorizeTaskAction(r.Context(), w, user, comment.TaskID, permissions.ActionCommentAssign, resource); !ok {
+			return
+		}
 	}
-	if request.Pinned != nil && !a.authorizeBoardAction(r.Context(), w, user, comment.BoardID, permissions.ActionCommentPin, resource) {
-		return
+	if request.Pinned != nil {
+		if _, ok := a.authorizeTaskAction(r.Context(), w, user, comment.TaskID, permissions.ActionCommentPin, resource); !ok {
+			return
+		}
 	}
 	if request.PlainText != nil {
 		plain := strings.TrimSpace(*request.PlainText)
@@ -159,7 +163,7 @@ func (a *API) deleteComment(w http.ResponseWriter, r *http.Request) {
 	if comment.AuthorID != user.ID {
 		action = permissions.ActionCommentDeleteAny
 	}
-	if !a.authorizeBoardAction(r.Context(), w, user, comment.BoardID, action, permissions.Resource{CommentAuthorID: comment.AuthorID}) {
+	if _, ok := a.authorizeTaskAction(r.Context(), w, user, comment.TaskID, action, permissions.Resource{CommentAuthorID: comment.AuthorID}); !ok {
 		return
 	}
 	err = a.store.DeleteThreadComment(r.Context(), commentID, user.ID)
@@ -212,7 +216,12 @@ func (a *API) markTaskRead(w http.ResponseWriter, r *http.Request) {
 func (a *API) listWatchers(w http.ResponseWriter, r *http.Request) {
 	user := currentUser(r)
 	taskID := r.PathValue("id")
-	if _, ok := a.authorizeTaskAction(r.Context(), w, user, taskID, permissions.ActionTaskView, permissions.Resource{}); !ok {
+	taskContext, ok := a.authorizeTaskAction(r.Context(), w, user, taskID, permissions.ActionTaskView, permissions.Resource{})
+	if !ok {
+		return
+	}
+	if taskContext.BoardKind == permissions.BoardKindPersonal {
+		writeError(w, http.StatusForbidden, "watchers are not available on personal boards")
 		return
 	}
 	watchers, err := a.store.Watchers(r.Context(), taskID)
@@ -227,7 +236,12 @@ func (a *API) listWatchers(w http.ResponseWriter, r *http.Request) {
 func (a *API) watchTask(w http.ResponseWriter, r *http.Request) {
 	user := currentUser(r)
 	taskID := r.PathValue("id")
-	if _, ok := a.authorizeTaskAction(r.Context(), w, user, taskID, permissions.ActionTaskView, permissions.Resource{}); !ok {
+	taskContext, ok := a.authorizeTaskAction(r.Context(), w, user, taskID, permissions.ActionTaskView, permissions.Resource{})
+	if !ok {
+		return
+	}
+	if taskContext.BoardKind == permissions.BoardKindPersonal {
+		writeError(w, http.StatusForbidden, "watchers are not available on personal boards")
 		return
 	}
 	if err := a.store.WatchTask(r.Context(), taskID, user.ID); err != nil {
@@ -241,7 +255,12 @@ func (a *API) watchTask(w http.ResponseWriter, r *http.Request) {
 func (a *API) unwatchTask(w http.ResponseWriter, r *http.Request) {
 	user := currentUser(r)
 	taskID := r.PathValue("id")
-	if _, ok := a.authorizeTaskAction(r.Context(), w, user, taskID, permissions.ActionTaskView, permissions.Resource{}); !ok {
+	taskContext, ok := a.authorizeTaskAction(r.Context(), w, user, taskID, permissions.ActionTaskView, permissions.Resource{})
+	if !ok {
+		return
+	}
+	if taskContext.BoardKind == permissions.BoardKindPersonal {
+		writeError(w, http.StatusForbidden, "watchers are not available on personal boards")
 		return
 	}
 	if err := a.store.UnwatchTask(r.Context(), taskID, user.ID); err != nil {
@@ -304,20 +323,28 @@ func (a *API) addTaskAttachment(w http.ResponseWriter, r *http.Request) {
 func (a *API) deleteAttachment(w http.ResponseWriter, r *http.Request) {
 	user := currentUser(r)
 	attachmentID := r.PathValue("id")
-	attachment, ok := a.authorizeAttachmentAction(r.Context(), w, user, attachmentID, permissions.ActionTaskView)
-	if !ok {
+	attachment, err := a.store.AttachmentContext(r.Context(), attachmentID)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "attachment not found")
 		return
 	}
-	// Uploader may delete their own file. Otherwise only ADMIN/PROJECT_MANAGER
-	// members of the board may moderate attachments.
-	if attachment.UploadedBy != user.ID {
-		if user.Role != permissions.RoleAdmin && user.Role != permissions.RoleProjectManager {
-			writeError(w, http.StatusForbidden, "only the uploader or a board manager can delete this attachment")
-			return
-		}
-		if !a.authorizeBoardAction(r.Context(), w, user, attachment.BoardID, permissions.ActionBoardUpdate, permissions.Resource{}) {
-			return
-		}
+	if err != nil {
+		a.logger.Error("load attachment access", "error", err)
+		writeError(w, http.StatusInternalServerError, "could not check attachment access")
+		return
+	}
+	// Attachment changes follow the task update rule, so a USER may only manage
+	// attachments on a personal board they own or on a task assigned to them.
+	if _, ok := a.authorizeTaskAction(r.Context(), w, user, attachment.TaskID, permissions.ActionTaskUpdate, permissions.Resource{
+		ChangedFields: []string{"attachments"},
+	}); !ok {
+		return
+	}
+	// The uploader may delete their own file. Otherwise only ADMIN and
+	// PROJECT_MANAGER members of the board may moderate attachments.
+	if attachment.UploadedBy != user.ID && user.Role != permissions.RoleAdmin && user.Role != permissions.RoleProjectManager {
+		writeError(w, http.StatusForbidden, "only the uploader or a board manager can delete this attachment")
+		return
 	}
 	if err := a.store.DeleteAttachment(r.Context(), attachmentID, user.ID, user.Email); err != nil {
 		if errors.Is(err, store.ErrNotFound) {

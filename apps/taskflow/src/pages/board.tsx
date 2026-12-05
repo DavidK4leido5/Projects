@@ -37,6 +37,7 @@ import {
   useWorkspace,
   workspaceKey,
 } from "@/hooks/use-workspace";
+import { isPersonalBoard } from "@/types/board";
 import type { Task, TaskStatus } from "@/types/task";
 
 const KanbanBoard = lazy(() =>
@@ -78,6 +79,10 @@ export default function BoardPage() {
   const boardId = params.boardId;
   const { boards, tasks: workspaceTasks, labels, members, currentUser } = useWorkspace();
   const board = boards.find((item) => item.id === boardId);
+  const isPersonal = board ? isPersonalBoard(board) : false;
+  // Personal boards have a single owner, so every member-facing control only
+  // ever receives the current user. Collaborative boards keep the full list.
+  const boardMembers = isPersonal ? [currentUser] : members;
   const boardTasks = useMemo(
     () => workspaceTasks.filter((task) => task.boardId === boardId),
     [boardId, workspaceTasks],
@@ -98,10 +103,20 @@ export default function BoardPage() {
   const { can } = usePermissions();
   const canCreateTask = can(ACTIONS.taskCreate, { boardId });
   const canDeleteTask = can(ACTIONS.taskDelete, { boardId });
-  const canMoveTask = can(ACTIONS.taskMove, { boardId });
   const canManageBoard = can(ACTIONS.boardUpdate, { boardId });
   const canManageMembers = can(ACTIONS.boardMembersManage, { boardId });
   const canAssignOthers = can(ACTIONS.taskAssignOthers, { boardId });
+  const canUpdateTask = (task: { assignees: { id: string }[] }) =>
+    can(ACTIONS.taskUpdate, {
+      boardId,
+      changedFields: ["status"],
+      isAssignee: task.assignees.some((assignee) => assignee.id === currentUser.id),
+    });
+  const canMoveTask = (task: { assignees: { id: string }[] }) =>
+    can(ACTIONS.taskMove, {
+      boardId,
+      isAssignee: task.assignees.some((assignee) => assignee.id === currentUser.id),
+    });
 
   const createTask = useCreateTask();
   const updateTask = useUpdateTask();
@@ -180,7 +195,8 @@ export default function BoardPage() {
   }
 
   function handleMoveTask(taskId: string, status: TaskStatus, index: number) {
-    if (!canMoveTask) return;
+    const task = movedTasks.find((item) => item.id === taskId);
+    if (!task || !canMoveTask(task)) return;
     setPendingMove({ taskId, status, index });
     updateTask.mutate(
       { id: taskId, input: { status } },
@@ -218,6 +234,14 @@ export default function BoardPage() {
         { onError: () => toast.error("Could not update assignees") },
       );
     }
+  }
+
+  function openTaskActions(task: Task) {
+    if (canUpdateTask(task)) {
+      setActionsTaskId(task.id);
+      return;
+    }
+    router.push(`/boards/${boardId}/tasks/${task.id}`);
   }
 
   function handleDeleteTask(taskId: string) {
@@ -320,7 +344,7 @@ export default function BoardPage() {
         onSearchChange={setSearch}
         filters={filters}
         onFiltersChange={setFilters}
-        members={members}
+        members={boardMembers}
         labels={labels}
       />
 
@@ -333,7 +357,7 @@ export default function BoardPage() {
           onShare={handleShare}
           onViewPreset={handleViewPreset}
           canManageBoard={canManageBoard}
-          canManageMembers={canManageMembers}
+          canManageMembers={!isPersonal && canManageMembers}
           actions={
             <BoardToolbar
               search={search}
@@ -344,7 +368,7 @@ export default function BoardPage() {
               onSortChange={setSort}
               group={group}
               onGroupChange={setGroup}
-              members={members}
+              members={boardMembers}
               labels={labels}
               onNewTask={canCreateTask ? () => openNewTask() : undefined}
               canCreate={canCreateTask}
@@ -363,9 +387,10 @@ export default function BoardPage() {
                   tasks={visibleTasks}
                   onMoveTask={handleMoveTask}
                   onNewTask={openNewTask}
-                  onActions={(task) => setActionsTaskId(task.id)}
+                  onActions={openTaskActions}
                   onSort={handleColumnSort}
                   canQuickAdd={canCreateTask}
+                  canDragTask={(task) => canMoveTask(task)}
                 />
               </Suspense>
             )
@@ -377,7 +402,7 @@ export default function BoardPage() {
                 tasks={visibleTasks}
                 boardId={boardId}
                 group={group}
-                onActions={(task) => setActionsTaskId(task.id)}
+                onActions={openTaskActions}
               />
             </div>
           )
@@ -394,7 +419,7 @@ export default function BoardPage() {
               tasks={visibleTasks}
               activeStatus={mobileStatus}
               onActiveStatusChange={setMobileStatus}
-              onActions={(task) => setActionsTaskId(task.id)}
+              onActions={openTaskActions}
               onNewTask={canCreateTask ? openNewTask : undefined}
             />
           ) : (
@@ -402,7 +427,7 @@ export default function BoardPage() {
               tasks={visibleTasks}
               boardId={boardId}
               group={group}
-              onActions={(task) => setActionsTaskId(task.id)}
+              onActions={openTaskActions}
             />
           )
         ) : null}
@@ -416,7 +441,7 @@ export default function BoardPage() {
           onOpenChange={setNewTaskOpen}
           defaultStatus={newTaskStatus}
           boardId={boardId}
-          members={members}
+          members={boardMembers}
           currentUser={currentUser}
           canAssignOthers={canAssignOthers}
           labels={labels}

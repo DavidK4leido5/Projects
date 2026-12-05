@@ -64,7 +64,18 @@ func main() {
 		logger.Error("configure auth", "error", err)
 		os.Exit(1)
 	}
-	mailer := email.NewSender(cfg.ResendAPIKey, cfg.EmailFrom)
+	mailer, err := email.NewSender(email.Config{
+		Provider:     cfg.EmailProvider,
+		From:         cfg.EmailFrom,
+		ReplyTo:      cfg.EmailReplyTo,
+		ResendAPIKey: cfg.ResendAPIKey,
+		BrevoAPIKey:  cfg.BrevoAPIKey,
+	})
+	if err != nil {
+		logger.Error("configure email sender", "error", err)
+		os.Exit(1)
+	}
+	logger.Info("email sender configured", "provider", mailer.Provider(), "from", cfg.EmailFrom)
 	workerService := worker.New(storeClient, queueClient, mailer, cfg, logger)
 	workerService.Run(ctx)
 

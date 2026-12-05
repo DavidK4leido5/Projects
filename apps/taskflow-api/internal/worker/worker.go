@@ -11,6 +11,7 @@ import (
 	"github.com/davidk4leido5/taskflow-api/internal/config"
 	"github.com/davidk4leido5/taskflow-api/internal/email"
 	"github.com/davidk4leido5/taskflow-api/internal/model"
+	"github.com/davidk4leido5/taskflow-api/internal/notification"
 	"github.com/davidk4leido5/taskflow-api/internal/queue"
 	"github.com/davidk4leido5/taskflow-api/internal/store"
 )
@@ -42,11 +43,14 @@ func (w *Worker) Run(ctx context.Context) {
 		w.logger.Info("queue workers disabled")
 		return
 	}
-	go w.loop(ctx, "notification_queue", w.handleNotification)
-	go w.loop(ctx, "email_queue", w.handleEmail)
+	go w.loop(ctx, "notification_queue", w.handleNotificationMessage)
+	go w.loop(ctx, "email_queue", w.handleEmailMessage)
+	go w.notificationBatchLoop(ctx)
 }
 
-func (w *Worker) loop(ctx context.Context, queueName string, handler func(context.Context, model.Event) error) {
+type queueHandler func(context.Context, []byte) error
+
+func (w *Worker) loop(ctx context.Context, queueName string, handler queueHandler) {
 	ticker := time.NewTicker(w.config.PollInterval)
 	defer ticker.Stop()
 
@@ -62,38 +66,72 @@ func (w *Worker) loop(ctx context.Context, queueName string, handler func(contex
 	}
 }
 
-func (w *Worker) drain(ctx context.Context, queueName string, handler func(context.Context, model.Event) error) error {
+func (w *Worker) drain(ctx context.Context, queueName string, handler queueHandler) error {
 	messages, err := w.queue.Read(ctx, queueName, w.visibility, w.batchSize)
 	if err != nil {
 		return err
 	}
 	for _, message := range messages {
-		var event model.Event
-		if err := json.Unmarshal(message.Body, &event); err != nil {
-			w.logger.Warn("discarding malformed event", "queue", queueName, "messageId", message.ID, "error", err)
-			_ = w.queue.Archive(ctx, queueName, message.ID)
-			continue
-		}
-		if event.ID == "" || event.Task.ID == "" {
-			w.logger.Warn("discarding incomplete event", "queue", queueName, "messageId", message.ID)
-			_ = w.queue.Archive(ctx, queueName, message.ID)
-			continue
-		}
-
-		if err := handler(ctx, event); err != nil {
+		if err := handler(ctx, message.Body); err != nil {
 			if message.ReadCount >= int32(w.config.MaxRetries) {
-				w.logger.Error("event exhausted retries", "queue", queueName, "eventId", event.ID, "error", err)
+				w.logger.Error("queue message exhausted retries", "queue", queueName, "messageId", message.ID, "error", err)
 				_ = w.queue.Archive(ctx, queueName, message.ID)
 				continue
 			}
-			w.logger.Warn("event failed, will retry", "queue", queueName, "eventId", event.ID, "attempt", message.ReadCount, "error", err)
+			w.logger.Warn("queue message failed, will retry", "queue", queueName, "messageId", message.ID, "attempt", message.ReadCount, "error", err)
 			continue
 		}
 		if err := w.queue.Delete(ctx, queueName, message.ID); err != nil {
-			w.logger.Warn("processed event but could not delete queue message", "queue", queueName, "messageId", message.ID, "error", err)
+			w.logger.Warn("processed queue message but could not delete it", "queue", queueName, "messageId", message.ID, "error", err)
 		}
 	}
 	return nil
+}
+
+func (w *Worker) handleNotificationMessage(ctx context.Context, body []byte) error {
+	var event model.Event
+	if err := json.Unmarshal(body, &event); err != nil {
+		w.logger.Warn("discarding malformed notification message", "error", err)
+		return nil
+	}
+	if event.ID == "" || event.Task.ID == "" {
+		w.logger.Warn("discarding incomplete notification message", "eventId", event.ID)
+		return nil
+	}
+	return w.handleNotification(ctx, event)
+}
+
+func (w *Worker) handleEmailMessage(ctx context.Context, body []byte) error {
+	var probe struct {
+		Kind string `json:"kind"`
+	}
+	if err := json.Unmarshal(body, &probe); err != nil {
+		w.logger.Warn("discarding malformed email message", "error", err)
+		return nil
+	}
+	if probe.Kind == notification.KindNotificationBatch {
+		var job notification.EmailJob
+		if err := json.Unmarshal(body, &job); err != nil {
+			w.logger.Warn("discarding malformed batch email", "error", err)
+			return nil
+		}
+		if job.BatchID == "" || job.To == "" || job.TaskID == "" {
+			w.logger.Warn("discarding incomplete batch email", "batchId", job.BatchID)
+			return nil
+		}
+		return w.handleBatchEmail(ctx, job)
+	}
+
+	var event model.Event
+	if err := json.Unmarshal(body, &event); err != nil {
+		w.logger.Warn("discarding malformed email event", "error", err)
+		return nil
+	}
+	if event.ID == "" || event.Task.ID == "" {
+		w.logger.Warn("discarding incomplete email event", "eventId", event.ID)
+		return nil
+	}
+	return w.handleEmail(ctx, event)
 }
 
 func (w *Worker) handleNotification(ctx context.Context, event model.Event) error {
@@ -101,7 +139,7 @@ func (w *Worker) handleNotification(ctx context.Context, event model.Event) erro
 	if title == "" {
 		return nil
 	}
-	notification := model.Notification{
+	record := model.Notification{
 		UserID:  event.Task.CreatedBy,
 		TaskID:  stringPtr(event.Task.ID),
 		EventID: event.ID,
@@ -109,11 +147,11 @@ func (w *Worker) handleNotification(ctx context.Context, event model.Event) erro
 		Title:   title,
 		Body:    body,
 	}
-	return w.store.CreateNotification(ctx, notification)
+	return w.store.CreateNotification(ctx, record)
 }
 
 func (w *Worker) handleEmail(ctx context.Context, event model.Event) error {
-	if event.Type != "task.created" && event.Type != "task.due_soon" {
+	if event.Type != "task.due_soon" {
 		return nil
 	}
 	if event.Task.NotifyEmail == nil || strings.TrimSpace(*event.Task.NotifyEmail) == "" {
@@ -138,34 +176,57 @@ func (w *Worker) handleEmail(ctx context.Context, event model.Event) error {
 	})
 	if sendErr != nil {
 		_ = w.store.MarkEmailFailure(ctx, event.ID, sendErr.Error())
+		if email.IsPermanent(sendErr) {
+			w.logger.Warn("permanent due-reminder email failure", "eventId", event.ID, "error", sendErr)
+			return nil
+		}
 		return sendErr
 	}
 	return w.store.MarkEmail(ctx, event.ID, "sent", providerID, "")
 }
 
-func notificationCopy(event model.Event) (string, string) {
-	task := event.Task.Title
-	switch event.Type {
-	case "task.created":
-		return "New task: " + task, "A task was added to the board."
-	case "task.updated":
-		return "Task updated: " + task, "The task details changed."
-	case "task.completed":
-		return "Task completed: " + task, "Nice. The task is marked done."
-	case "task.deleted":
-		return "Task deleted: " + task, "A task was removed from the board."
-	case "task.due_soon":
-		return "Due soon: " + task, "This task is due within the next hour."
-	default:
-		return "", ""
+// handleBatchEmail sends one batched notification email. email_log is claimed
+// by (batch_id, to_email) so retries and duplicate queue messages are
+// idempotent.
+func (w *Worker) handleBatchEmail(ctx context.Context, job notification.EmailJob) error {
+	status, alreadySent, err := w.store.ClaimBatchEmail(ctx, job.BatchID, job.TaskID, job.To, job.Subject)
+	if err != nil {
+		return err
 	}
+	if alreadySent || status == "sent" {
+		return nil
+	}
+
+	providerID, sendErr := w.mailer.Send(ctx, email.Message{
+		To:             job.To,
+		Subject:        job.Subject,
+		Task:           job.TaskTitle,
+		Body:           notification.EmailBody(job, w.config.AppURL),
+		IdempotencyKey: job.BatchID + ":" + job.To,
+	})
+	if sendErr != nil {
+		_ = w.store.MarkBatchEmail(ctx, job.BatchID, job.To, "failed", "", sendErr.Error())
+		if email.IsPermanent(sendErr) {
+			w.logger.Warn("permanent batched email failure", "batchId", job.BatchID, "taskId", job.TaskID, "error", sendErr)
+			return nil
+		}
+		return sendErr
+	}
+	return w.store.MarkBatchEmail(ctx, job.BatchID, job.To, "sent", providerID, "")
+}
+
+// notificationCopy is the legacy queue copy. Phase 1 batched notifications
+// replaced creation/update/deletion app notifications; only due reminders still
+// use the legacy queues.
+func notificationCopy(event model.Event) (string, string) {
+	if event.Type == "task.due_soon" {
+		return "Due soon: " + event.Task.Title, "This task is due within the next hour."
+	}
+	return "", ""
 }
 
 func emailCopy(event model.Event) (string, string) {
-	if event.Type == "task.due_soon" {
-		return "Task due soon: " + event.Task.Title, "Your task is due within the next hour."
-	}
-	return "Task added: " + event.Task.Title, "A new task was added to your Taskflow board."
+	return "Task due soon: " + event.Task.Title, "Your task is due within the next hour."
 }
 
 func stringPtr(value string) *string {

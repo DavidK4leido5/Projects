@@ -36,6 +36,8 @@ interface ChecklistItemRowProps {
   onDelete: (itemId: string) => void;
   onMove: (itemId: string, direction: -1 | 1) => void;
   onCommitChange: (itemId: string, commitSha: string) => void;
+  /** False renders the row read-only: no toggle, edit, delete, move, or drag. */
+  canEdit?: boolean;
 }
 
 /**
@@ -59,6 +61,7 @@ export function SortableChecklistItem({
   onDelete,
   onMove,
   onCommitChange,
+  canEdit = true,
 }: ChecklistItemRowProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(item.label);
@@ -73,18 +76,23 @@ export function SortableChecklistItem({
     isDragging,
   } = useSortable({
     id: item.id,
+    disabled: !canEdit,
   });
 
   const checkboxId = `checklist-${item.id}`;
   const commitInputId = `commit-${item.id}`;
   const commitErrorId = `commit-error-${item.id}`;
   const savedCommitSha = item.commitSha ?? "";
-  const checkboxDisabled = isDeveloper && (!savedCommitSha || !canEditDeveloperFields);
-  const checkboxTitle = !canEditDeveloperFields
-    ? developerFieldsDisabledReason
-    : checkboxDisabled
-      ? MISSING_COMMIT_HINT
-      : undefined;
+  const developerCheckboxDisabled =
+    isDeveloper && (!savedCommitSha || !canEditDeveloperFields || !canEdit);
+  const checkboxDisabled = !canEdit || developerCheckboxDisabled;
+  const checkboxTitle = !canEdit
+    ? "You do not have permission to edit this checklist."
+    : !canEditDeveloperFields
+      ? developerFieldsDisabledReason
+      : developerCheckboxDisabled
+        ? MISSING_COMMIT_HINT
+        : undefined;
   const labelState = item.completed
     ? "text-muted-foreground line-through decoration-muted-foreground/50"
     : "text-foreground";
@@ -95,13 +103,14 @@ export function SortableChecklistItem({
   }
 
   function saveLabel() {
+    if (!canEdit) return;
     const next = draft.trim();
     if (next) onEdit(item.id, next);
     setEditing(false);
   }
 
   function saveCommit(input: HTMLInputElement) {
-    if (!canEditDeveloperFields) return;
+    if (!canEdit || !canEditDeveloperFields) return;
     const next = input.value.trim();
     if (next === savedCommitSha) {
       input.value = savedCommitSha;
@@ -198,7 +207,7 @@ export function SortableChecklistItem({
                   defaultValue={savedCommitSha}
                   placeholder="Commit SHA"
                   maxLength={40}
-                  disabled={!canEditDeveloperFields}
+                  disabled={!canEdit || !canEditDeveloperFields}
                   title={canEditDeveloperFields ? undefined : developerFieldsDisabledReason}
                   spellCheck={false}
                   autoComplete="off"
@@ -227,6 +236,7 @@ export function SortableChecklistItem({
               <Checkbox
                 id={checkboxId}
                 checked={item.completed}
+                disabled={!canEdit}
                 onCheckedChange={(checked) => onToggle(item.id, checked)}
                 aria-label={item.label}
                 className="shrink-0"
@@ -234,7 +244,8 @@ export function SortableChecklistItem({
               <label
                 htmlFor={checkboxId}
                 className={cn(
-                  "min-w-0 flex-1 cursor-pointer text-[13px] leading-snug transition-colors",
+                  "min-w-0 flex-1 text-[13px] leading-snug transition-colors",
+                  canEdit ? "cursor-pointer" : "cursor-default",
                   labelState,
                 )}
               >
@@ -242,48 +253,50 @@ export function SortableChecklistItem({
               </label>
             </>
           )}
-          <div className="flex shrink-0 items-center gap-0.5 opacity-100 transition-opacity md:opacity-0 md:group-hover/item:opacity-100 md:group-focus-within/item:opacity-100">
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                className={cn(
-                  buttonVariants({ variant: "ghost", size: "icon-xs" }),
-                  "size-8 text-muted-foreground md:size-6",
-                )}
-                aria-label={`Actions for ${item.label}`}
+          {canEdit ? (
+            <div className="flex shrink-0 items-center gap-0.5 opacity-100 transition-opacity md:opacity-0 md:group-hover/item:opacity-100 md:group-focus-within/item:opacity-100">
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  className={cn(
+                    buttonVariants({ variant: "ghost", size: "icon-xs" }),
+                    "size-8 text-muted-foreground md:size-6",
+                  )}
+                  aria-label={`Actions for ${item.label}`}
+                >
+                  <Ellipsis className="size-3.5" aria-hidden="true" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="min-w-36">
+                  <DropdownMenuItem onClick={startEditing}>
+                    <Pencil aria-hidden="true" />
+                    Edit
+                  </DropdownMenuItem>
+                  <DropdownMenuItem disabled={isFirst} onClick={() => onMove(item.id, -1)}>
+                    <ArrowUp aria-hidden="true" />
+                    Move up
+                  </DropdownMenuItem>
+                  <DropdownMenuItem disabled={isLast} onClick={() => onMove(item.id, 1)}>
+                    <ArrowDown aria-hidden="true" />
+                    Move down
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem variant="destructive" onClick={() => onDelete(item.id)}>
+                    <Trash2 aria-hidden="true" />
+                    Delete
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <button
+                ref={setActivatorNodeRef}
+                type="button"
+                className="hidden size-7 cursor-grab touch-none items-center justify-center rounded-md text-muted-foreground/60 transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 active:cursor-grabbing md:flex"
+                aria-label={`Reorder ${item.label}`}
+                {...attributes}
+                {...(listeners ?? {})}
               >
-                <Ellipsis className="size-3.5" aria-hidden="true" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="min-w-36">
-                <DropdownMenuItem onClick={startEditing}>
-                  <Pencil aria-hidden="true" />
-                  Edit
-                </DropdownMenuItem>
-                <DropdownMenuItem disabled={isFirst} onClick={() => onMove(item.id, -1)}>
-                  <ArrowUp aria-hidden="true" />
-                  Move up
-                </DropdownMenuItem>
-                <DropdownMenuItem disabled={isLast} onClick={() => onMove(item.id, 1)}>
-                  <ArrowDown aria-hidden="true" />
-                  Move down
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem variant="destructive" onClick={() => onDelete(item.id)}>
-                  <Trash2 aria-hidden="true" />
-                  Delete
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-            <button
-              ref={setActivatorNodeRef}
-              type="button"
-              className="hidden size-7 cursor-grab touch-none items-center justify-center rounded-md text-muted-foreground/60 transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 active:cursor-grabbing md:flex"
-              aria-label={`Reorder ${item.label}`}
-              {...attributes}
-              {...(listeners ?? {})}
-            >
-              <GripVertical className="size-3.5" aria-hidden="true" />
-            </button>
-          </div>
+                <GripVertical className="size-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          ) : null}
         </>
       )}
     </li>

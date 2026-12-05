@@ -3,14 +3,15 @@ package store
 import (
 	"context"
 	"errors"
+	"sort"
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/davidk4leido5/taskflow-api/internal/model"
+	"github.com/davidk4leido5/taskflow-api/internal/notification"
 	"github.com/davidk4leido5/taskflow-api/internal/queue"
 )
 
@@ -91,10 +92,8 @@ func (s *Store) CreateTask(ctx context.Context, task model.Task) (model.Task, er
 		return model.Task{}, err
 	}
 
-	event := newEvent("task.created", task.CreatedBy, created)
-	if err := s.enqueue(ctx, tx, event); err != nil {
-		return model.Task{}, err
-	}
+	// Phase 1 sends no notification for task creation; the legacy queue send
+	// was replaced by the notification_events batch flow.
 	if err := tx.Commit(ctx); err != nil {
 		return model.Task{}, err
 	}
@@ -263,20 +262,26 @@ func (s *Store) UpdateTask(ctx context.Context, id, actorID, actorEmail string, 
 		BoardID: updated.BoardID, Title: updated.Title, Description: updated.Description,
 		Status: updated.Status, Priority: updated.Priority, DueAt: updated.DueAt,
 	}
+	changes := make([]notification.Change, 0, 4)
 	for _, line := range diffTaskActivity(before, after) {
 		if err := s.addActivity(ctx, tx, updated.ID, actorID, actorEmail, line.Type, line.Text, line.Payload); err != nil {
 			return model.Task{}, err
 		}
+		changes = append(changes, notification.Change{
+			Type: line.Type,
+			From: payloadString(line.Payload, "from"),
+			To:   payloadString(line.Payload, "to"),
+		})
+	}
+	if len(changes) > 0 {
+		if err := s.addNotificationEvent(ctx, tx, updated.BoardID, updated.ID, actorID,
+			notification.EventTaskUpdated, notification.UpdatePayload(changes)); err != nil {
+			return model.Task{}, err
+		}
 	}
 
-	eventType := "task.updated"
-	if patch.Status != nil && updated.Status == "done" {
-		eventType = "task.completed"
-	}
-	event := newEvent(eventType, actorID, updated)
-	if err := s.enqueue(ctx, tx, event); err != nil {
-		return model.Task{}, err
-	}
+	// Phase 1 sends no legacy queue event for task updates; the batched
+	// notification_events path above replaces it.
 	if err := tx.Commit(ctx); err != nil {
 		return model.Task{}, err
 	}
@@ -296,17 +301,13 @@ func (s *Store) DeleteTask(ctx context.Context, id, actorID string) error {
 		where id = $1 and deleted_at is null
 		returning `+taskColumns, id,
 	)
-	deleted, err := scanTask(row)
-	if err != nil {
+	if _, err := scanTask(row); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
 		return err
 	}
-	event := newEvent("task.deleted", actorID, deleted)
-	if err := s.enqueue(ctx, tx, event); err != nil {
-		return err
-	}
+	// Phase 1 sends no notification for task deletion.
 	return tx.Commit(ctx)
 }
 
@@ -335,23 +336,6 @@ func scanChecklistItem(row rowScanner) (model.ChecklistItem, error) {
 		&item.ID, &item.TaskID, &item.Label, &item.Completed, &item.Position, &item.CommitSHA,
 	)
 	return item, err
-}
-
-func (s *Store) enqueue(ctx context.Context, tx pgx.Tx, event model.Event) error {
-	if err := s.queue.Send(ctx, tx, "notification_queue", event); err != nil {
-		return err
-	}
-	return s.queue.Send(ctx, tx, "email_queue", event)
-}
-
-func newEvent(eventType, actorID string, task model.Task) model.Event {
-	return model.Event{
-		ID:         uuid.NewString(),
-		Type:       eventType,
-		OccurredAt: time.Now().UTC(),
-		ActorID:    actorID,
-		Task:       task,
-	}
 }
 
 var (
@@ -395,7 +379,7 @@ func (s *Store) CreateNotification(ctx context.Context, notification model.Notif
 		insert into taskflow.notifications
 			(user_id, task_id, event_id, kind, title, body)
 		values ($1, $2, $3, $4, $5, $6)
-		on conflict (event_id) do nothing
+		on conflict do nothing
 	`, notification.UserID, notification.TaskID, notification.EventID,
 		notification.Kind, notification.Title, notification.Body,
 	)
@@ -671,6 +655,11 @@ func (s *Store) SetTaskLabels(ctx context.Context, taskID, actorID, actorEmail s
 	}
 	defer tx.Rollback(ctx)
 
+	boardID, err := taskBoardID(ctx, tx, taskID)
+	if err != nil {
+		return err
+	}
+
 	existing := map[string]string{}
 	rows, err := tx.Query(ctx, `
 		select l.id::text, l.name
@@ -713,21 +702,33 @@ func (s *Store) SetTaskLabels(ctx context.Context, taskID, actorID, actorEmail s
 		}
 	}
 
+	addedNames := make([]string, 0, len(wanted))
 	for id, name := range wanted {
 		if _, ok := existing[id]; ok {
 			continue
 		}
+		addedNames = append(addedNames, name)
 		if err := s.addActivity(ctx, tx, taskID, actorID, actorEmail, "task.label_added",
 			"added label "+name, map[string]any{"label": name}); err != nil {
 			return err
 		}
 	}
+	removedNames := make([]string, 0, len(existing))
 	for id, name := range existing {
 		if _, ok := wanted[id]; ok {
 			continue
 		}
+		removedNames = append(removedNames, name)
 		if err := s.addActivity(ctx, tx, taskID, actorID, actorEmail, "task.label_removed",
 			"removed label "+name, map[string]any{"label": name}); err != nil {
+			return err
+		}
+	}
+	if len(addedNames) > 0 || len(removedNames) > 0 {
+		sort.Strings(addedNames)
+		sort.Strings(removedNames)
+		if err := s.addNotificationEvent(ctx, tx, boardID, taskID, actorID,
+			notification.EventLabelsChanged, notification.LabelsPayload(addedNames, removedNames)); err != nil {
 			return err
 		}
 	}
@@ -741,6 +742,11 @@ func (s *Store) SetTaskAssignees(ctx context.Context, taskID, actorID, actorEmai
 		return err
 	}
 	defer tx.Rollback(ctx)
+
+	boardID, err := taskBoardID(ctx, tx, taskID)
+	if err != nil {
+		return err
+	}
 
 	existing := map[string]string{}
 	rows, err := tx.Query(ctx, `select user_id::text, email from taskflow.task_assignees where task_id = $1`, taskID)
@@ -770,21 +776,33 @@ func (s *Store) SetTaskAssignees(ctx context.Context, taskID, actorID, actorEmai
 			return err
 		}
 	}
+	addedIDs := make([]string, 0, len(wanted))
 	for id, email := range wanted {
 		if _, ok := existing[id]; ok {
 			continue
 		}
+		addedIDs = append(addedIDs, id)
 		if err := s.addActivity(ctx, tx, taskID, actorID, actorEmail, "task.assignee_added",
 			"assigned this task to "+workspaceName(email), map[string]any{"email": email}); err != nil {
 			return err
 		}
 	}
+	removedIDs := make([]string, 0, len(existing))
 	for id, email := range existing {
 		if _, ok := wanted[id]; ok {
 			continue
 		}
+		removedIDs = append(removedIDs, id)
 		if err := s.addActivity(ctx, tx, taskID, actorID, actorEmail, "task.assignee_removed",
 			"unassigned "+workspaceName(email), map[string]any{"email": email}); err != nil {
+			return err
+		}
+	}
+	if len(addedIDs) > 0 || len(removedIDs) > 0 {
+		sort.Strings(addedIDs)
+		sort.Strings(removedIDs)
+		if err := s.addNotificationEvent(ctx, tx, boardID, taskID, actorID,
+			notification.EventAssigneesChanged, notification.AssigneesPayload(addedIDs, removedIDs)); err != nil {
 			return err
 		}
 	}
@@ -830,6 +848,11 @@ func (s *Store) AddChecklistItem(ctx context.Context, taskID, label, actorID, ac
 	}
 	defer tx.Rollback(ctx)
 
+	boardID, err := taskBoardID(ctx, tx, taskID)
+	if err != nil {
+		return model.ChecklistItem{}, err
+	}
+
 	row := tx.QueryRow(ctx, `
 		insert into taskflow.checklist_items (task_id, label, position)
 		values ($1, $2, coalesce((select max(position) + 1 from taskflow.checklist_items where task_id = $1), 0))
@@ -841,6 +864,10 @@ func (s *Store) AddChecklistItem(ctx context.Context, taskID, label, actorID, ac
 	}
 	if err := s.addActivity(ctx, tx, taskID, actorID, actorEmail, "task.checklist_added",
 		"added checklist item \""+checklistItemSnippet(label)+"\"", map[string]any{"label": label}); err != nil {
+		return model.ChecklistItem{}, err
+	}
+	if err := s.addNotificationEvent(ctx, tx, boardID, taskID, actorID,
+		notification.EventChecklistAdded, notification.ChecklistPayload(label)); err != nil {
 		return model.ChecklistItem{}, err
 	}
 	return item, tx.Commit(ctx)
@@ -866,16 +893,16 @@ func (s *Store) UpdateChecklistItem(ctx context.Context, id string, patch Checkl
 	defer tx.Rollback(ctx)
 
 	var before model.ChecklistItem
-	var taskType string
+	var taskType, boardID string
 	err = tx.QueryRow(ctx, `
-		select ci.id::text, ci.task_id::text, ci.label, ci.completed, ci.position, ci.commit_sha, t.task_type
+		select ci.id::text, ci.task_id::text, ci.label, ci.completed, ci.position, ci.commit_sha, t.task_type, t.board_id::text
 		from taskflow.checklist_items ci
 		join taskflow.tasks t on t.id = ci.task_id
 		where ci.id = $1
 		for update of ci
 	`, id).Scan(
 		&before.ID, &before.TaskID, &before.Label, &before.Completed, &before.Position,
-		&before.CommitSHA, &taskType,
+		&before.CommitSHA, &taskType, &boardID,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ChecklistItemUpdate{}, ErrNotFound
@@ -913,10 +940,18 @@ func (s *Store) UpdateChecklistItem(ctx context.Context, id string, patch Checkl
 		if err := s.addActivity(ctx, tx, item.TaskID, actorID, actorEmail, activityType, text, map[string]any{"label": item.Label}); err != nil {
 			return ChecklistItemUpdate{}, err
 		}
+		if err := s.addNotificationEvent(ctx, tx, boardID, item.TaskID, actorID,
+			activityType, notification.ChecklistPayload(item.Label)); err != nil {
+			return ChecklistItemUpdate{}, err
+		}
 	}
 	if before.Label != item.Label {
 		if err := s.addActivity(ctx, tx, item.TaskID, actorID, actorEmail, "task.checklist_renamed",
 			"renamed a checklist item", map[string]any{"from": before.Label, "to": item.Label}); err != nil {
+			return ChecklistItemUpdate{}, err
+		}
+		if err := s.addNotificationEvent(ctx, tx, boardID, item.TaskID, actorID,
+			notification.EventChecklistRenamed, notification.ChecklistRenamePayload(before.Label, item.Label)); err != nil {
 			return ChecklistItemUpdate{}, err
 		}
 	}
@@ -941,11 +976,19 @@ func (s *Store) DeleteChecklistItem(ctx context.Context, id, actorID, actorEmail
 	if err != nil {
 		return err
 	}
+	boardID, err := taskBoardID(ctx, tx, item.TaskID)
+	if err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `delete from taskflow.checklist_items where id = $1`, id); err != nil {
 		return err
 	}
 	if err := s.addActivity(ctx, tx, item.TaskID, actorID, actorEmail, "task.checklist_deleted",
 		"deleted checklist item \""+checklistItemSnippet(item.Label)+"\"", map[string]any{"label": item.Label}); err != nil {
+		return err
+	}
+	if err := s.addNotificationEvent(ctx, tx, boardID, item.TaskID, actorID,
+		notification.EventChecklistDeleted, notification.ChecklistPayload(item.Label)); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

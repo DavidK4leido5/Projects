@@ -6,13 +6,15 @@ import { Textarea } from "@/components/ui/textarea";
 interface TaskDescriptionProps {
   description?: string;
   onSave: (value: string) => void;
+  /** False renders the description read-only, with no edit affordance. */
+  canEdit?: boolean;
 }
 
 /**
  * Read/edit description with an auto-growing textarea (the shadcn textarea uses
  * field-sizing-content, so it grows with the text instead of scrolling).
  */
-export function TaskDescription({ description, onSave }: TaskDescriptionProps) {
+export function TaskDescription({ description, onSave, canEdit = true }: TaskDescriptionProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(description ?? "");
 
@@ -22,6 +24,7 @@ export function TaskDescription({ description, onSave }: TaskDescriptionProps) {
   }
 
   function save() {
+    if (!canEdit) return;
     onSave(draft.trim());
     setEditing(false);
   }
@@ -32,7 +35,7 @@ export function TaskDescription({ description, onSave }: TaskDescriptionProps) {
         <h2 id="description-heading" className="text-[13px] font-semibold tracking-tight">
           Description
         </h2>
-        {!editing ? (
+        {!editing && canEdit ? (
           <Button
             variant="ghost"
             size="icon-xs"
@@ -81,7 +84,7 @@ export function TaskDescription({ description, onSave }: TaskDescriptionProps) {
         <p className="mt-1.5 whitespace-pre-wrap text-[13px] leading-relaxed text-foreground/90">
           {description}
         </p>
-      ) : (
+      ) : canEdit ? (
         <button
           type="button"
           onClick={startEditing}
@@ -89,6 +92,8 @@ export function TaskDescription({ description, onSave }: TaskDescriptionProps) {
         >
           Add a description to give the next person context.
         </button>
+      ) : (
+        <p className="mt-1.5 text-[13px] text-muted-foreground">No description.</p>
       )}
     </section>
   );

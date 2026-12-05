@@ -48,8 +48,9 @@ interface TaskTopBarProps {
   onDuplicate: () => void;
   onCopyLink: () => void;
   onDelete: () => void;
-  onOpenComments: () => void;
-  commentCount: number;
+  /** Omitted when the current board hides comment surfaces (personal boards). */
+  onOpenComments?: () => void;
+  commentCount?: number;
   pending?: boolean;
   canDuplicate?: boolean;
   canDelete?: boolean;
@@ -225,15 +226,17 @@ export function TaskTopBar({
           </Link>
           <p className="min-w-0 flex-1 truncate text-[13px] font-medium">{task.title}</p>
           <StatusBadge status={task.status} className="shrink-0" />
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`Open comments (${commentCount})`}
-            className="size-10 rounded-lg text-muted-foreground"
-            onClick={onOpenComments}
-          >
-            <MessageSquare className="size-4" aria-hidden="true" />
-          </Button>
+          {onOpenComments ? (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Open comments (${commentCount ?? 0})`}
+              className="size-10 rounded-lg text-muted-foreground"
+              onClick={onOpenComments}
+            >
+              <MessageSquare className="size-4" aria-hidden="true" />
+            </Button>
+          ) : null}
           <TaskActionsMenu
             triggerClassName="size-10 rounded-lg"
             onDuplicate={onDuplicate}
@@ -269,19 +272,23 @@ export function TaskTopBar({
             <TaskNavButton direction="previous" task={previousTask} boardId={board.id} />
             <TaskNavButton direction="next" task={nextTask} boardId={board.id} />
           </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-label={`Open comments (${commentCount})`}
-            className="h-7 gap-1.5 px-2 text-[12px] text-muted-foreground"
-            onClick={onOpenComments}
-          >
-            <MessageSquare className="size-3.5" aria-hidden="true" />
-            Comments
-            {commentCount > 0 ? (
-              <span className="rounded bg-muted px-1 text-[10px] tabular-nums">{commentCount}</span>
-            ) : null}
-          </Button>
+          {onOpenComments ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={`Open comments (${commentCount ?? 0})`}
+              className="h-7 gap-1.5 px-2 text-[12px] text-muted-foreground"
+              onClick={onOpenComments}
+            >
+              <MessageSquare className="size-3.5" aria-hidden="true" />
+              Comments
+              {(commentCount ?? 0) > 0 ? (
+                <span className="rounded bg-muted px-1 text-[10px] tabular-nums">
+                  {commentCount}
+                </span>
+              ) : null}
+            </Button>
+          ) : null}
           <TaskActionsMenu
             onDuplicate={onDuplicate}
             onCopyLink={onCopyLink}

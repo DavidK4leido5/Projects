@@ -47,7 +47,7 @@ export function BoardsBrowseGroups({ filter, counts, onFilterChange }: BoardsBro
         ) : null}
       </div>
 
-      <div className="-mx-1 mt-3 flex snap-x snap-mandatory gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div className="-mx-1 mt-3 flex snap-x snap-mandatory scroll-px-1 gap-2 overflow-x-auto overscroll-x-contain px-1 pb-1 after:w-1 after:shrink-0 after:content-[''] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {GROUP_TILES.map((tile) => {
           const active = filter === tile.value;
           const count = counts[tile.value];

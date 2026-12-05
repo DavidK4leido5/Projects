@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/davidk4leido5/taskflow-api/internal/model"
+	"github.com/davidk4leido5/taskflow-api/internal/notification"
 )
 
 var (
@@ -457,6 +458,20 @@ func (s *Store) CreateThreadComment(ctx context.Context, input CreateCommentInpu
 		}
 	}
 
+	mentionStrings := make([]string, 0, len(mentionIDs))
+	for _, mentionID := range mentionIDs {
+		mentionStrings = append(mentionStrings, mentionID.String())
+	}
+	parentID := ""
+	if input.ParentID != nil {
+		parentID = *input.ParentID
+	}
+	if err := s.addNotificationEvent(ctx, tx, boardID, input.TaskID, input.AuthorID,
+		notification.EventCommentAdded,
+		notification.CommentPayload(commentID, notification.Excerpt(input.PlainText, 140), mentionStrings, parentID)); err != nil {
+		return "", err
+	}
+
 	return commentID, tx.Commit(ctx)
 }
 
@@ -732,6 +747,10 @@ func (s *Store) AddTaskAttachment(ctx context.Context, taskID, boardID, actorID,
 		"attached "+input.FileName, map[string]any{"fileName": input.FileName}); err != nil {
 		return model.Attachment{}, err
 	}
+	if err := s.addNotificationEvent(ctx, tx, boardID, taskID, actorID,
+		notification.EventAttachmentAdded, notification.AttachmentPayload(attachment.ID, input.FileName)); err != nil {
+		return model.Attachment{}, err
+	}
 	return attachment, tx.Commit(ctx)
 }
 
@@ -742,11 +761,14 @@ func (s *Store) DeleteAttachment(ctx context.Context, attachmentID, actorID, act
 	}
 	defer tx.Rollback(ctx)
 
-	var taskID, fileName string
+	var taskID, boardID, fileName string
 	err = tx.QueryRow(ctx, `
-		select task_id::text, file_name from taskflow.attachments
-		where id = $1 and deleted_at is null for update
-	`, attachmentID).Scan(&taskID, &fileName)
+		select a.task_id::text, t.board_id::text, a.file_name
+		from taskflow.attachments a
+		join taskflow.tasks t on t.id = a.task_id
+		where a.id = $1 and a.deleted_at is null
+		for update of a
+	`, attachmentID).Scan(&taskID, &boardID, &fileName)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
@@ -760,6 +782,10 @@ func (s *Store) DeleteAttachment(ctx context.Context, attachmentID, actorID, act
 	}
 	if err := s.addActivity(ctx, tx, taskID, actorID, actorEmail, "task.attachment_deleted",
 		"deleted attachment "+fileName, map[string]any{"fileName": fileName}); err != nil {
+		return err
+	}
+	if err := s.addNotificationEvent(ctx, tx, boardID, taskID, actorID,
+		notification.EventAttachmentDeleted, notification.AttachmentPayload(attachmentID, fileName)); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

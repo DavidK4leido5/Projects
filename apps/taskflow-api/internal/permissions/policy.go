@@ -1,6 +1,9 @@
 package permissions
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 const (
 	RoleAdmin          = "ADMIN"
@@ -9,6 +12,19 @@ const (
 )
 
 var Roles = []string{RoleAdmin, RoleProjectManager, RoleUser}
+
+// Board kinds. Personal boards are private to their creator; team and project
+// boards are collaborative and use membership.
+const (
+	BoardKindPersonal = "personal"
+	BoardKindTeam     = "team"
+	BoardKindProject  = "project"
+)
+
+// CollaborativeBoard reports whether a board kind is shared between members.
+func CollaborativeBoard(kind string) bool {
+	return kind == BoardKindTeam || kind == BoardKindProject
+}
 
 const (
 	ActionBoardCreate        = "board:create"
@@ -39,7 +55,7 @@ const (
 )
 
 var UserEditableTaskFields = []string{
-	"status", "description", "priority", "dueAt", "labels", "checklist", "attachments", "pullRequestUrl",
+	"title", "subtitle", "status", "description", "priority", "dueAt", "labels", "checklist", "attachments", "pullRequestUrl",
 }
 
 var RoleActions = map[string][]string{
@@ -65,8 +81,10 @@ var RoleActions = map[string][]string{
 		ActionCommentPin,
 	},
 	RoleUser: {
-		ActionBoardView, ActionTaskView, ActionTaskUpdate, ActionTaskMove,
-		ActionTaskAssignSelf, ActionCommentCreate, ActionCommentView,
+		ActionBoardCreate, ActionBoardView, ActionBoardUpdate, ActionBoardDelete,
+		ActionTaskCreate, ActionTaskView, ActionTaskUpdate, ActionTaskDelete,
+		ActionTaskMove, ActionTaskAssignSelf,
+		ActionCommentCreate, ActionCommentView,
 		ActionCommentUpdateOwn, ActionCommentDeleteOwn, ActionCommentResolveOwn,
 	},
 }
@@ -103,7 +121,12 @@ type User struct {
 
 type Resource struct {
 	BoardID              string
+	BoardKind            string
+	IsBoardOwner         bool
 	IsMember             bool
+	IsAssignee           bool
+	TaskCreatedBy        string
+	BoardChanged         bool
 	CommentAuthorID      string
 	TargetUserID         string
 	TargetRole           string
@@ -130,10 +153,58 @@ func Can(user User, action string, resource Resource) bool {
 		return false
 	}
 	isAdmin := user.Role == RoleAdmin
-	if boardActions[action] && !isAdmin {
-		if resource.BoardID == "" || !resource.IsMember {
+	isPersonal := resource.BoardKind == BoardKindPersonal
+	if action == ActionBoardCreate && user.Role == RoleUser && !isPersonal {
+		return false
+	}
+	if boardActions[action] {
+		if isPersonal {
+			if !resource.IsBoardOwner {
+				return false
+			}
+		} else if !isAdmin {
+			if resource.BoardID == "" || !resource.IsMember {
+				return false
+			}
+		}
+	}
+	if isPersonal {
+		// Personal boards have no members, comments, watchers, or mentions.
+		if action == ActionBoardMembersManage || strings.HasPrefix(action, "comment:") {
 			return false
 		}
+	}
+	if user.Role == RoleUser {
+		switch action {
+		case ActionBoardUpdate, ActionBoardDelete:
+			if !isPersonal || !resource.IsBoardOwner {
+				return false
+			}
+		case ActionTaskCreate, ActionTaskDelete:
+			if !isPersonal || !resource.IsBoardOwner {
+				return false
+			}
+		case ActionTaskUpdate, ActionTaskMove:
+			if isPersonal {
+				if !resource.IsBoardOwner {
+					return false
+				}
+			} else if !resource.IsAssignee {
+				return false
+			}
+		case ActionTaskAssignSelf:
+			// Self-service claim: an unassigned USER may add or remove
+			// themselves on a collaborative board. hasOwnership still requires
+			// the target to be the actor, and selfOnlyAssigneeChange rejects
+			// any change to somebody else's assignment.
+			if isPersonal && !resource.IsBoardOwner {
+				return false
+			}
+		}
+	}
+	if action == ActionTaskMove && user.Role == RoleUser && resource.BoardChanged {
+		// Only ADMIN and PROJECT_MANAGER may move a task to another board.
+		return false
 	}
 	if action == ActionBoardMembersManage && !isAdmin && resource.TargetRole == RoleAdmin {
 		return false
@@ -144,6 +215,9 @@ func Can(user User, action string, resource Resource) bool {
 	return hasOwnership(action, user, resource)
 }
 
+// CanAccessBoard is the legacy collaborative membership helper. It has no board
+// kind input, so it must not be used for personal boards; those are owner-only
+// and are checked by Can with Resource.BoardKind and Resource.IsBoardOwner.
 func CanAccessBoard(user User, boardID string, memberBoardIDs map[string]bool) bool {
 	return user.IsActive && (user.Role == RoleAdmin || memberBoardIDs[boardID])
 }
@@ -163,7 +237,13 @@ func hasOwnership(action string, user User, resource Resource) bool {
 		ActionCommentAssign, ActionCommentPin:
 		return user.Role != RoleUser
 	case ActionTaskAssignSelf:
-		return resource.TargetUserID == user.ID
+		if resource.TargetUserID != user.ID {
+			return false
+		}
+		if resource.BoardKind == BoardKindPersonal {
+			return true
+		}
+		return selfOnlyAssigneeChange(user.ID, resource.CurrentAssigneeIDs, resource.ResultingAssigneeIDs)
 	case ActionTaskAssignOthers:
 		return user.Role != RoleUser
 	default:
@@ -171,8 +251,31 @@ func hasOwnership(action string, user User, resource Resource) bool {
 	}
 }
 
+// selfOnlyAssigneeChange reports whether current and next assignee lists
+// differ only in the actor's own membership. Other assignees must stay exactly
+// as they were.
+func selfOnlyAssigneeChange(userID string, current, next []string) bool {
+	otherCurrent := without(current, userID)
+	otherNext := without(next, userID)
+	if len(otherCurrent) != len(otherNext) {
+		return false
+	}
+	for _, id := range otherCurrent {
+		if !contains(otherNext, id) {
+			return false
+		}
+	}
+	return true
+}
+
 func passesTaskFieldRules(user User, resource Resource) bool {
 	if user.Role != RoleUser {
+		return true
+	}
+	if resource.BoardKind == BoardKindPersonal && resource.IsBoardOwner {
+		if len(resource.ChangedFields) == 0 {
+			return false
+		}
 		return true
 	}
 	fields := resource.ChangedFields

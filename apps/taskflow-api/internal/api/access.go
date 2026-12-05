@@ -29,8 +29,8 @@ func (a *API) authorizeGlobal(w http.ResponseWriter, user auth.User, action stri
 }
 
 func (a *API) authorizeBoardAction(ctx context.Context, w http.ResponseWriter, user auth.User, boardID, action string, resource permissions.Resource) bool {
-	_, isMember, exists, err := a.store.BoardMembership(ctx, user.ID, boardID)
-	if errors.Is(err, store.ErrNotFound) || !exists {
+	access, err := a.store.BoardAccessContext(ctx, user.ID, boardID)
+	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "board not found")
 		return false
 	}
@@ -39,12 +39,20 @@ func (a *API) authorizeBoardAction(ctx context.Context, w http.ResponseWriter, u
 		writeError(w, http.StatusInternalServerError, "could not check board access")
 		return false
 	}
-	if user.Role != permissions.RoleAdmin && !isMember {
+	isPersonal := access.Kind == permissions.BoardKindPersonal
+	isOwner := isPersonal && access.CreatedBy == user.ID
+	if isPersonal && !isOwner {
+		writeError(w, http.StatusNotFound, "board not found")
+		return false
+	}
+	if !isPersonal && user.Role != permissions.RoleAdmin && !access.IsMember {
 		writeError(w, http.StatusNotFound, "board not found")
 		return false
 	}
 	resource.BoardID = boardID
-	resource.IsMember = isMember
+	resource.BoardKind = access.Kind
+	resource.IsBoardOwner = isOwner
+	resource.IsMember = access.IsMember
 	if !a.authorizeGlobal(w, user, action, resource) {
 		return false
 	}
@@ -63,46 +71,12 @@ func (a *API) authorizeTaskAction(ctx context.Context, w http.ResponseWriter, us
 		return store.TaskAccessContext{}, false
 	}
 	resource.CurrentAssigneeIDs = task.AssigneeIDs
+	resource.IsAssignee = containsString(task.AssigneeIDs, user.ID)
+	resource.TaskCreatedBy = task.TaskCreatedBy
 	if !a.authorizeBoardAction(ctx, w, user, task.BoardID, action, resource) {
 		return store.TaskAccessContext{}, false
 	}
 	return task, true
-}
-
-func (a *API) authorizeCommentAction(ctx context.Context, w http.ResponseWriter, user auth.User, commentID, action string, resource permissions.Resource) (store.CommentContext, bool) {
-	comment, err := a.store.CommentContext(ctx, commentID)
-	if errors.Is(err, store.ErrNotFound) {
-		writeError(w, http.StatusNotFound, "comment not found")
-		return store.CommentContext{}, false
-	}
-	if err != nil {
-		a.logger.Error("load comment access", "error", err)
-		writeError(w, http.StatusInternalServerError, "could not check comment access")
-		return store.CommentContext{}, false
-	}
-	resource.CommentAuthorID = comment.AuthorID
-	if !a.authorizeBoardAction(ctx, w, user, comment.BoardID, action, resource) {
-		return store.CommentContext{}, false
-	}
-	return comment, true
-}
-
-func (a *API) authorizeAttachmentAction(ctx context.Context, w http.ResponseWriter, user auth.User, attachmentID, action string) (store.AttachmentContext, bool) {
-	attachment, err := a.store.AttachmentContext(ctx, attachmentID)
-	if errors.Is(err, store.ErrNotFound) {
-		writeError(w, http.StatusNotFound, "attachment not found")
-		return store.AttachmentContext{}, false
-	}
-	if err != nil {
-		a.logger.Error("load attachment access", "error", err)
-		writeError(w, http.StatusInternalServerError, "could not check attachment access")
-		return store.AttachmentContext{}, false
-	}
-	resource := permissions.Resource{}
-	if !a.authorizeBoardAction(ctx, w, user, attachment.BoardID, action, resource) {
-		return store.AttachmentContext{}, false
-	}
-	return attachment, true
 }
 
 func difference(values []string, excluded string) []string {

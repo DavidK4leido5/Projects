@@ -21,7 +21,7 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from "@/components/ui/drawer";
-import { useWorkspace } from "@/hooks/use-workspace";
+import { useNotificationUnreadCount } from "@/hooks/use-notifications";
 import { cn } from "@/lib/utils";
 import { isTaskDetailRoute } from "./breadcrumbs";
 
@@ -46,8 +46,11 @@ function NavSlot({ href, label, icon: Icon, active, badge }: NavSlotProps) {
       <span className="relative">
         <Icon className="size-5" strokeWidth={active ? 2.4 : 1.9} aria-hidden="true" />
         {badge ? (
-          <span className="absolute -top-1.5 -right-2.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-semibold tabular-nums leading-none text-white">
-            {badge > 9 ? "9+" : badge}
+          <span
+            aria-label={`${badge} unread notification${badge === 1 ? "" : "s"}`}
+            className="absolute -top-1.5 -right-2.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-semibold tabular-nums leading-none text-white"
+          >
+            {badge > 99 ? "99+" : badge}
           </span>
         ) : null}
       </span>
@@ -58,12 +61,8 @@ function NavSlot({ href, label, icon: Icon, active, badge }: NavSlotProps) {
 
 export function MobileBottomNav() {
   const pathname = usePathname();
-  const { currentUser, tasks } = useWorkspace();
+  const unreadCount = useNotificationUnreadCount();
   const [createOpen, setCreateOpen] = useState(false);
-  const inboxCount = tasks.filter(
-    (task) =>
-      task.status === "in_review" && task.assignees.some((member) => member.id === currentUser.id),
-  ).length;
 
   // Task detail renders its own contextual bottom bar.
   if (isTaskDetailRoute(pathname)) return null;
@@ -99,7 +98,7 @@ export function MobileBottomNav() {
             label="Inbox"
             icon={Inbox}
             active={isActive("/inbox")}
-            badge={inboxCount}
+            badge={unreadCount}
           />
           <NavSlot href="/profile" label="Profile" icon={UserRound} active={isActive("/profile")} />
         </div>

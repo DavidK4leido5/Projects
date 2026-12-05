@@ -16,6 +16,7 @@ interface TaskHeroProps {
   onTitleChange: (title: string) => void;
   onStatusChange: (status: TaskStatus) => void;
   canEditTitle?: boolean;
+  canChangeStatus?: boolean;
   pending?: boolean;
 }
 
@@ -31,6 +32,7 @@ export function TaskHero({
   onTitleChange,
   onStatusChange,
   canEditTitle = true,
+  canChangeStatus = true,
   pending,
 }: TaskHeroProps) {
   const [editing, setEditing] = useState(false);
@@ -134,7 +136,8 @@ export function TaskHero({
                   {task.title}
                 </TooltipTrigger>
                 <TooltipContent>
-                  Only project managers and admins can edit the task title.
+                  You do not have permission to edit this task. Assigned members, board owners, and
+                  project managers can edit it.
                 </TooltipContent>
               </Tooltip>
             )}
@@ -163,10 +166,18 @@ export function TaskHero({
           </div>
         </div>
         <div className="mt-3 hidden border-t border-border/60 pt-3 md:block">
-          <TaskStatusStepper status={task.status} onStatusChange={onStatusChange} />
+          <TaskStatusStepper
+            status={task.status}
+            onStatusChange={onStatusChange}
+            disabled={!canChangeStatus}
+          />
         </div>
         <div className="mt-3">
-          <TaskCompactStepper status={task.status} onStatusChange={onStatusChange} />
+          <TaskCompactStepper
+            status={task.status}
+            onStatusChange={onStatusChange}
+            disabled={!canChangeStatus}
+          />
         </div>
       </div>
     </section>

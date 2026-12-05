@@ -324,52 +324,78 @@ func (a *API) patchTask(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	taskContext, err := a.store.TaskAccessContext(r.Context(), id)
-	if errors.Is(err, store.ErrNotFound) {
-		writeError(w, http.StatusNotFound, "task not found")
-		return
-	}
-	if err != nil {
-		a.logger.Error("load task", "error", err)
-		writeError(w, http.StatusInternalServerError, "could not load task")
-		return
-	}
-
-	changedFields := make([]string, 0, 5)
-	if request.Status != nil {
-		changedFields = append(changedFields, "status")
-	}
+	// Status and board changes are move semantics; every other field is a
+	// plain task update. Both actions go through task access so the assignee
+	// rule is applied to the current task, not the board.
+	updateFields := make([]string, 0, 5)
 	if request.Description != nil {
-		changedFields = append(changedFields, "description")
+		updateFields = append(updateFields, "description")
 	}
 	if request.Priority != nil {
-		changedFields = append(changedFields, "priority")
+		updateFields = append(updateFields, "priority")
 	}
 	if request.DueAt.Set {
-		changedFields = append(changedFields, "dueAt")
+		updateFields = append(updateFields, "dueAt")
 	}
 	if request.Title != nil {
-		changedFields = append(changedFields, "title")
+		updateFields = append(updateFields, "title")
 	}
 	if request.Subtitle != nil {
-		changedFields = append(changedFields, "subtitle")
-	}
-	if request.BoardID != nil {
-		changedFields = append(changedFields, "boardId")
+		updateFields = append(updateFields, "subtitle")
 	}
 	if request.NotifyEmail.Set {
-		changedFields = append(changedFields, "notifyEmail")
+		updateFields = append(updateFields, "notifyEmail")
 	}
 	if request.TaskType != nil {
-		changedFields = append(changedFields, "taskType")
+		updateFields = append(updateFields, "taskType")
 	}
 	if request.PullRequestURL.Set {
-		changedFields = append(changedFields, "pullRequestUrl")
+		updateFields = append(updateFields, "pullRequestUrl")
 	}
-	if !a.authorizeBoardAction(r.Context(), w, user, taskContext.BoardID, permissions.ActionTaskUpdate, permissions.Resource{
-		ChangedFields: changedFields,
-	}) {
-		return
+
+	destination := ""
+	if request.BoardID != nil {
+		destination = strings.TrimSpace(*request.BoardID)
+		if destination == "" {
+			writeError(w, http.StatusBadRequest, "boardId cannot be empty")
+			return
+		}
+	}
+	moveRequested := request.Status != nil || request.BoardID != nil
+
+	var taskContext store.TaskAccessContext
+	if len(updateFields) > 0 || !moveRequested {
+		var ok bool
+		taskContext, ok = a.authorizeTaskAction(r.Context(), w, user, id, permissions.ActionTaskUpdate, permissions.Resource{
+			ChangedFields: updateFields,
+		})
+		if !ok {
+			return
+		}
+	}
+	if moveRequested {
+		if taskContext.BoardID == "" {
+			var ok bool
+			taskContext, ok = a.authorizeTaskAction(r.Context(), w, user, id, permissions.ActionTaskMove, permissions.Resource{})
+			if !ok {
+				return
+			}
+		}
+		boardChanged := request.BoardID != nil && destination != taskContext.BoardID
+		if _, ok := a.authorizeTaskAction(r.Context(), w, user, id, permissions.ActionTaskMove, permissions.Resource{
+			BoardChanged: boardChanged,
+		}); !ok {
+			return
+		}
+		if boardChanged {
+			// ADMIN and PROJECT_MANAGER cross-board moves also need access to
+			// the destination board.
+			if !a.authorizeBoardAction(r.Context(), w, user, destination, permissions.ActionTaskMove, permissions.Resource{
+				BoardChanged: true,
+			}) {
+				return
+			}
+		}
 	}
 
 	patch := store.TaskPatch{
@@ -413,16 +439,6 @@ func (a *API) patchTask(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if request.BoardID != nil {
-		destination := strings.TrimSpace(*request.BoardID)
-		if destination == "" {
-			writeError(w, http.StatusBadRequest, "boardId cannot be empty")
-			return
-		}
-		if destination != taskContext.BoardID {
-			if !a.authorizeBoardAction(r.Context(), w, user, destination, permissions.ActionTaskUpdate, permissions.Resource{}) {
-				return
-			}
-		}
 		patch.BoardID = &destination
 	}
 	if request.NotifyEmail.Set {
@@ -461,10 +477,6 @@ func (a *API) patchTask(w http.ResponseWriter, r *http.Request) {
 			patch.ClearPullRequest = true
 		} else {
 			patch.PullRequestURL = value
-		}
-		if user.Role == permissions.RoleUser && !containsString(taskContext.AssigneeIDs, user.ID) {
-			writeError(w, http.StatusForbidden, "you can only set pullRequestUrl on tasks assigned to you")
-			return
 		}
 	}
 

@@ -11,18 +11,21 @@ import type { Task } from "@/types/task";
 interface TaskAttachmentsProps {
   task: Task;
   boardId: string;
+  /** False hides upload and remove controls; files stay readable. */
+  canEdit?: boolean;
 }
 
-export function TaskAttachments({ task, boardId }: TaskAttachmentsProps) {
+export function TaskAttachments({ task, boardId, canEdit = true }: TaskAttachmentsProps) {
   const attachments = useTaskAttachments(task.id);
   const { currentUser } = useWorkspace();
   const addAttachment = useAddTaskAttachment();
   const deleteAttachment = useDeleteAttachment();
 
   const canDelete = (attachment: Attachment) =>
-    attachment.uploadedBy === currentUser.id || currentUser.role === "ADMIN";
+    canEdit && (attachment.uploadedBy === currentUser.id || currentUser.role === "ADMIN");
 
   async function handleUploaded(descriptors: AttachmentDescriptor[]) {
+    if (!canEdit) return;
     try {
       for (const descriptor of descriptors) {
         await addAttachment.mutateAsync({ taskId: task.id, descriptor });
@@ -59,7 +62,7 @@ export function TaskAttachments({ task, boardId }: TaskAttachmentsProps) {
             </span>
           ) : null}
         </h2>
-        {attachments.length > 0 ? (
+        {canEdit && attachments.length > 0 ? (
           <AttachmentUploader
             boardId={boardId}
             taskId={task.id}
@@ -73,17 +76,19 @@ export function TaskAttachments({ task, boardId }: TaskAttachmentsProps) {
       <div className="mt-2.5">
         {attachments.length > 0 ? (
           <AttachmentGrid attachments={attachments} onRemove={handleRemove} canRemove={canDelete} />
-        ) : (
+        ) : canEdit ? (
           <AttachmentUploader
             boardId={boardId}
             taskId={task.id}
             onUploaded={handleUploaded}
             label="Add task attachment"
           />
+        ) : (
+          <p className="text-[12px] text-muted-foreground">No attachments.</p>
         )}
       </div>
 
-      {attachments.length === 0 ? (
+      {attachments.length === 0 && canEdit ? (
         <p className="mt-1.5 flex items-center gap-1 text-[10px] text-muted-foreground/80">
           <Paperclip className="size-3" aria-hidden="true" />
           Screenshots, specs, and files that belong to this task.

@@ -30,8 +30,10 @@ interface KanbanBoardProps {
   onNewTask: (status: TaskStatus) => void;
   onActions: (task: Task) => void;
   onSort: (sort: "priority" | "due") => void;
-  /** Quick-add is a task:create action. Dragging remains enabled for all members. */
+  /** Quick-add is a task:create action. */
   canQuickAdd?: boolean;
+  /** Dragging is a task:move action; non-assignees cannot drag collaborative tasks. */
+  canDragTask?: (task: Task) => boolean;
 }
 
 function statusFromOver(over: Over | null): TaskStatus | null {
@@ -48,6 +50,7 @@ export function KanbanBoard({
   onActions,
   onSort,
   canQuickAdd = true,
+  canDragTask = () => true,
 }: KanbanBoardProps) {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [overStatus, setOverStatus] = useState<TaskStatus | null>(null);
@@ -99,7 +102,7 @@ export function KanbanBoard({
     const { active, over } = event;
     if (!over) return;
     const task = tasks.find((item) => item.id === String(active.id));
-    if (!task) return;
+    if (!task || !canDragTask(task)) return;
     const overData = over.data.current as { type?: string; status?: TaskStatus } | undefined;
     const destination = overData?.status;
     if (!destination) return;
@@ -140,6 +143,7 @@ export function KanbanBoard({
             onNewTask={onNewTask}
             onSort={onSort}
             canQuickAdd={canQuickAdd}
+            canDragTask={canDragTask}
           />
         ))}
       </div>

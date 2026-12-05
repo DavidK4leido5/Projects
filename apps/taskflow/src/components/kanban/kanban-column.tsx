@@ -32,6 +32,7 @@ interface KanbanColumnProps {
   /** INTEGRATION: applies a board-wide ordering change. */
   onSort: (sort: "priority" | "due") => void;
   canQuickAdd?: boolean;
+  canDragTask?: (task: Task) => boolean;
 }
 
 export function KanbanColumn({
@@ -44,6 +45,7 @@ export function KanbanColumn({
   onNewTask,
   onSort,
   canQuickAdd = true,
+  canDragTask = () => true,
 }: KanbanColumnProps) {
   const label = getTaskStatusLabel(status);
   const { setNodeRef } = useDroppable({ id: status, data: { type: "column", status } });
@@ -152,6 +154,7 @@ export function KanbanColumn({
                     task={task}
                     boardId={boardId}
                     onActions={onActions}
+                    canDrag={canDragTask(task)}
                   />
                 ))}
               </SortableContext>

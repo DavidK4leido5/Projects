@@ -18,11 +18,20 @@ type Config struct {
 	RunWorkers        bool
 	PollInterval      time.Duration
 	MaxRetries        int
+	EmailProvider     string
 	ResendAPIKey      string
+	BrevoAPIKey       string
 	EmailFrom         string
+	EmailReplyTo      string
 	AppURL            string
 	Environment       string
 	InitialAdminEmail string
+
+	NotificationBatchWindow    time.Duration
+	NotificationFlushInterval  time.Duration
+	NotificationBatchMaxEvents int
+	NotificationBatchMaxAge    time.Duration
+	NotificationEmailEnabled   bool
 }
 
 func Load() (Config, error) {
@@ -42,11 +51,20 @@ func Load() (Config, error) {
 		RunWorkers:        getenv("RUN_WORKERS", "true") == "true",
 		PollInterval:      duration(getenv("POLL_INTERVAL", "1s")),
 		MaxRetries:        integer(getenv("MAX_RETRIES", "5"), 5),
+		EmailProvider:     getenv("EMAIL_PROVIDER", "auto"),
 		ResendAPIKey:      os.Getenv("RESEND_API_KEY"),
+		BrevoAPIKey:       os.Getenv("BREVO_API_KEY"),
 		EmailFrom:         getenv("EMAIL_FROM", "Taskflow <notifications@example.com>"),
+		EmailReplyTo:      strings.TrimSpace(os.Getenv("EMAIL_REPLY_TO")),
 		AppURL:            getenv("APP_URL", "http://localhost:5173"),
 		Environment:       getenv("GO_ENV", "development"),
 		InitialAdminEmail: strings.TrimSpace(os.Getenv("INITIAL_ADMIN_EMAIL")),
+
+		NotificationBatchWindow:    durationOr(getenv("NOTIFICATION_BATCH_WINDOW", "30s"), 30*time.Second),
+		NotificationFlushInterval:  durationOr(getenv("NOTIFICATION_FLUSH_INTERVAL", "5s"), 5*time.Second),
+		NotificationBatchMaxEvents: integer(getenv("NOTIFICATION_BATCH_MAX_EVENTS", "25"), 25),
+		NotificationBatchMaxAge:    durationOr(getenv("NOTIFICATION_BATCH_MAX_AGE", "5m"), 5*time.Minute),
+		NotificationEmailEnabled:   getenv("NOTIFICATION_EMAIL_ENABLED", "true") == "true",
 	}
 
 	if cfg.DatabaseURL == "" {
@@ -60,6 +78,9 @@ func Load() (Config, error) {
 	}
 	if cfg.MaxRetries < 1 {
 		cfg.MaxRetries = 5
+	}
+	if cfg.NotificationBatchMaxEvents < 1 {
+		cfg.NotificationBatchMaxEvents = 25
 	}
 	return cfg, nil
 }
@@ -86,6 +107,14 @@ func duration(value string) time.Duration {
 	parsed, err := time.ParseDuration(value)
 	if err != nil {
 		return time.Second
+	}
+	return parsed
+}
+
+func durationOr(value string, fallback time.Duration) time.Duration {
+	parsed, err := time.ParseDuration(value)
+	if err != nil || parsed <= 0 {
+		return fallback
 	}
 	return parsed
 }

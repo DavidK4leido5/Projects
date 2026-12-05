@@ -39,6 +39,8 @@ interface TaskChecklistProps {
   onReorder: (activeId: string, overId: string) => void;
   onMove: (itemId: string, direction: -1 | 1) => void;
   onCommitChange: (itemId: string, commitSha: string) => void;
+  /** False renders a read-only checklist (no add, toggle, edit, delete, or drag). */
+  canEdit?: boolean;
 }
 
 /**
@@ -58,6 +60,7 @@ export function TaskChecklist({
   onReorder,
   onMove,
   onCommitChange,
+  canEdit = true,
 }: TaskChecklistProps) {
   const [hideCompleted, setHideCompleted] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
@@ -76,12 +79,14 @@ export function TaskChecklist({
   );
 
   function handleDragEnd(event: DragEndEvent) {
+    if (!canEdit) return;
     const { active, over } = event;
     if (!over || active.id === over.id) return;
     onReorder(String(active.id), String(over.id));
   }
 
   function submitDraft() {
+    if (!canEdit) return;
     const labels = draft
       .split(/\r?\n/)
       .map((label) => label.trim())
@@ -171,8 +176,12 @@ export function TaskChecklist({
       {total === 0 ? (
         <EmptyState
           icon={ListChecks}
-          title="Add your first step"
-          description="Small steps keep the task moving. Add one below and check it off as you go."
+          title={canEdit ? "Add your first step" : "No checklist steps"}
+          description={
+            canEdit
+              ? "Small steps keep the task moving. Add one below and check it off as you go."
+              : "This task does not have a checklist yet."
+          }
           className="mt-3 border-border/70 py-8"
         />
       ) : visibleItems.length === 0 ? (
@@ -197,6 +206,7 @@ export function TaskChecklist({
                   onDelete={onDelete}
                   onMove={onMove}
                   onCommitChange={onCommitChange}
+                  canEdit={canEdit}
                 />
               ))}
             </ul>
@@ -204,30 +214,34 @@ export function TaskChecklist({
         </DndContext>
       )}
 
-      <form
-        onSubmit={handleSubmit}
-        className="mt-2 flex items-center gap-2 border-t border-border/50 pt-1.5"
-      >
-        <Plus className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <label htmlFor="checklist-add-input" className="sr-only">
-          Add a checklist step
-        </label>
-        <Input
-          id="checklist-add-input"
-          ref={inputRef}
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={handleKeyDown}
-          onPaste={handlePaste}
-          placeholder="Add a step…"
-          aria-describedby="checklist-add-hint"
-          className="h-7 border-0 bg-transparent px-0 text-[13px] shadow-none focus-visible:ring-0"
-        />
-      </form>
-      <p id="checklist-add-hint" className="sr-only">
-        Press Enter to add a step. Paste multiple lines to add several at once. Press Escape to
-        cancel.
-      </p>
+      {canEdit ? (
+        <form
+          onSubmit={handleSubmit}
+          className="mt-2 flex items-center gap-2 border-t border-border/50 pt-1.5"
+        >
+          <Plus className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <label htmlFor="checklist-add-input" className="sr-only">
+            Add a checklist step
+          </label>
+          <Input
+            id="checklist-add-input"
+            ref={inputRef}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={handleKeyDown}
+            onPaste={handlePaste}
+            placeholder="Add a step…"
+            aria-describedby="checklist-add-hint"
+            className="h-7 border-0 bg-transparent px-0 text-[13px] shadow-none focus-visible:ring-0"
+          />
+        </form>
+      ) : null}
+      {canEdit ? (
+        <p id="checklist-add-hint" className="sr-only">
+          Press Enter to add a step. Paste multiple lines to add several at once. Press Escape to
+          cancel.
+        </p>
+      ) : null}
     </section>
   );
 }

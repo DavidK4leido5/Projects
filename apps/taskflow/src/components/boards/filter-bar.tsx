@@ -40,7 +40,7 @@ export function BoardsFilterBar({
 
   return (
     <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
-      <div className="-mx-3 flex snap-x gap-1.5 overflow-x-auto px-3 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:mx-0 sm:px-0">
+      <div className="flex snap-x gap-1.5 overflow-x-auto overscroll-x-contain pb-1 after:w-3 after:shrink-0 after:content-[''] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {BOARD_FILTER_OPTIONS.map((option) => {
           const active = filter === option.value;
           return (

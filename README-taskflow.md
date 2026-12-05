@@ -58,8 +58,16 @@ SUPABASE_URL             https://<project-ref>.supabase.co
 CORS_ORIGINS             http://localhost:5173, plus the Vercel URL
 APP_URL                  http://localhost:5173
 RUN_WORKERS              true
-RESEND_API_KEY           optional; blank logs email instead
-EMAIL_FROM               verified Resend sender
+EMAIL_PROVIDER           auto | log | brevo | resend (auto prefers Brevo)
+BREVO_API_KEY            Brevo transactional API key; works on Render Free
+RESEND_API_KEY           optional Resend API key, requires a verified domain
+EMAIL_FROM               verified sender address, for example a Gmail address in Brevo
+EMAIL_REPLY_TO           optional Reply-To address
+NOTIFICATION_BATCH_WINDOW        quiet window before a task batch flushes (30s)
+NOTIFICATION_FLUSH_INTERVAL      flush loop tick (5s)
+NOTIFICATION_BATCH_MAX_EVENTS    event cap per batch (25)
+NOTIFICATION_BATCH_MAX_AGE       maximum batch age (5m)
+NOTIFICATION_EMAIL_ENABLED       send batch email in addition to inbox rows (true)
 ```
 
 The API validates Supabase Auth access tokens through the project JWKS derived
@@ -90,27 +98,90 @@ pnpm --filter @repo/taskflow-api dev
 pnpm --filter @repo/taskflow dev
 ```
 
-Email is logged and marked `sent` with `provider_id=log` when
-`RESEND_API_KEY` is empty. That is intentional for local work.
+Email is logged and marked `sent` with `provider_id=log` when no email
+provider key is configured, which is intentional for local work. Set
+`BREVO_API_KEY` for the free HTTPS provider. `EMAIL_PROVIDER` can also be
+`resend`, but Resend requires a verified domain.
 
-## What happens when a task is created
+### Email delivery with Brevo
+
+Brevo's free plan can send from a verified Gmail address and works from Render
+Free because its API is HTTPS on port 443.
+
+1. Create a free Brevo account and verify the account email.
+2. In Brevo, open Settings > Senders, Domains, IPs > Senders, add the Gmail
+   address as a sender, and enter the 6-digit code Brevo emails to it.
+3. In Brevo, open Settings > SMTP & API > API Keys and create a v3 API key.
+4. Set these values in `apps/taskflow-api/.env`:
 
 ```text
-POST /api/tasks
-  -> transaction: insert task + pgmq.send(notification_queue) + pgmq.send(email_queue)
-  -> commit
-  -> notification worker inserts an in-app notification
-  -> email worker records email_log and sends through Resend if configured
-  -> Supabase Realtime pushes task and notification changes to the browser
+EMAIL_PROVIDER=brevo
+BREVO_API_KEY=your-v3-api-key
+EMAIL_FROM=Taskflow <your-verified-sender@gmail.com>
+EMAIL_REPLY_TO=your-reply-address@gmail.com
 ```
 
-The task row and both queue messages share one transaction. A crash after
-commit therefore cannot drop the event. Consumers use PGMQ visibility timeouts,
-and notification/email rows are idempotent by event ID.
+5. Restart the API and trigger a task batch. Successful sends appear in
+   `taskflow.email_log` with `status = sent` and a Brevo message id. With no
+   API key, email is logged with `provider_id = log` and nothing leaves the
+   machine.
+
+Brevo's free plan has daily and monthly limits and is suitable for a demo, not
+for production-scale transactional mail. Move to a verified domain and a paid
+tier when the app grows.
+
+## What happens when a task changes
+
+```text
+PATCH /api/tasks/:id
+  -> transaction: update task + insert taskflow.notification_events
+  -> commit
+  -> notification flush loop groups pending events per task
+  -> one notification row per recipient + one email job per recipient
+  -> email worker records email_log and sends through Brevo or Resend if configured
+  -> Supabase Realtime pushes the new notification row to the browser
+```
+
+The task write and its notification event share one transaction, so a crash
+after commit cannot drop the event. The flush loop waits for the task to be
+quiet (`NOTIFICATION_BATCH_WINDOW`, 30s by default), or flushes early at
+`NOTIFICATION_BATCH_MAX_EVENTS` (25) or `NOTIFICATION_BATCH_MAX_AGE` (5m).
+A burst of edits therefore becomes one notification and one email per
+recipient, with no duplicate rows on retry. The batch id plus the unique
+`(batch_id, user_id)` and `(batch_id, to_email)` indexes make both paths
+idempotent.
 
 Supabase Cron runs every minute and enqueues `task.due_soon` for tasks due
 within the next hour and not already reminded. Changing a task's due date
-clears `reminder_sent_at` so it can be reminded again.
+clears `reminder_sent_at` so it can be reminded again. Due reminders use the
+legacy queue path; task activity uses the batch pipeline above.
+
+## Notifications and inbox
+
+Recipients are resolved when the batch flushes, from current board data:
+
+- assignees get assignment, task field, checklist, label, attachment, and
+  comment notifications,
+- watchers get new-comment notifications,
+- mentioned users and the parent comment author get direct-address
+  notifications,
+- board project managers get task activity for their boards, never comments,
+- the actor is never notified of their own actions, and inactive users,
+  removed board members, and removed assignees are skipped.
+
+The inbox is a pure Supabase PostgREST + Realtime surface: RLS allows users to
+select and mark their own rows read, and a column grant allows updating only
+`read_at`. The Go API never lists notifications for the browser.
+
+Batch-related API environment variables:
+
+```text
+NOTIFICATION_BATCH_WINDOW        quiet window before a task batch flushes (30s)
+NOTIFICATION_FLUSH_INTERVAL      flush loop tick (5s)
+NOTIFICATION_BATCH_MAX_EVENTS    event cap per batch (25)
+NOTIFICATION_BATCH_MAX_AGE       maximum batch age (5m)
+NOTIFICATION_EMAIL_ENABLED       send batch email in addition to inbox rows (true)
+```
 
 ## Free deployment
 
@@ -119,6 +190,12 @@ One Render free Singapore web service runs the Go binary from the root
 the database, queues, auth, and realtime. Render spins down after inactivity,
 so the queue holds work until the process wakes.
 
+Render Free blocks outbound SMTP ports 25, 465, and 587. Do not try Gmail SMTP
+from the free service. The Brevo provider uses its HTTPS API on port 443, so
+batched notification email works on the free plan. A free Brevo account can
+send from a verified Gmail address without owning a domain; verify the sender
+in the Brevo dashboard before enabling it.
+
 ```text
 Render free web service:  apps/taskflow-api
 Vercel static frontend:   apps/taskflow
@@ -126,8 +203,15 @@ Supabase project:         task-management-event-driven
 ```
 
 Render environment: `DATABASE_URL`, `SUPABASE_URL`, `CORS_ORIGINS`,
-`APP_URL`, `RESEND_API_KEY` (optional), `EMAIL_FROM`. Do not set
+`APP_URL`, `EMAIL_PROVIDER=brevo`, `BREVO_API_KEY`, `EMAIL_FROM`,
+`EMAIL_REPLY_TO` (optional), and the optional `NOTIFICATION_*` batch
+settings. Resend keys are optional and need a verified domain. Do not set
 `PORT`; Render provides it.
+
+Render Free routes outbound traffic through shared IP ranges. If Brevo's IP
+restriction is enabled, add the service's outbound ranges from the Render
+dashboard if Brevo accepts CIDR entries, or disable the restriction. A list
+containing only a local IP will make Render sends fail with 401.
 
 Vercel: set the project root directory to `apps/taskflow`, framework Vite,
 and add the three `VITE_` variables. Set the Supabase Auth site URL and

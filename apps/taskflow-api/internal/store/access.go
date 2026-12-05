@@ -189,6 +189,34 @@ func (s *Store) BoardMembership(ctx context.Context, userID, boardID string) (st
 	return role, isMember, true, err
 }
 
+type BoardAccessContext struct {
+	Role      string
+	Kind      string
+	CreatedBy string
+	IsMember  bool
+}
+
+// BoardAccessContext loads the board visibility fields and the caller's
+// membership. Personal boards are owner-only, so callers cannot use a global
+// admin bypass for them.
+func (s *Store) BoardAccessContext(ctx context.Context, userID, boardID string) (BoardAccessContext, error) {
+	var result BoardAccessContext
+	err := s.pool.QueryRow(ctx, `
+		select wm.role, b.kind, b.created_by::text,
+			exists (
+				select 1 from taskflow.board_members bm
+				where bm.board_id = b.id and bm.user_id = wm.user_id
+			)
+		from taskflow.boards b
+		join taskflow.workspace_members wm on wm.user_id = $2
+		where b.id = $1
+	`, boardID, userID).Scan(&result.Role, &result.Kind, &result.CreatedBy, &result.IsMember)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return BoardAccessContext{}, ErrNotFound
+	}
+	return result, err
+}
+
 func (s *Store) ChecklistTaskID(ctx context.Context, id string) (string, error) {
 	var taskID string
 	err := s.pool.QueryRow(ctx, `select task_id::text from taskflow.checklist_items where id = $1`, id).Scan(&taskID)
@@ -239,6 +267,9 @@ func (s *Store) AttachmentContext(ctx context.Context, attachmentID string) (Att
 
 type TaskAccessContext struct {
 	BoardID        string
+	BoardKind      string
+	BoardCreatedBy string
+	TaskCreatedBy  string
 	AssigneeIDs    []string
 	TaskType       string
 	PullRequestURL *string
@@ -248,13 +279,15 @@ func (s *Store) TaskAccessContext(ctx context.Context, taskID string) (TaskAcces
 	var result TaskAccessContext
 	var assignees []string
 	err := s.pool.QueryRow(ctx, `
-		select t.board_id::text, t.task_type, t.pull_request_url,
+		select t.board_id::text, b.kind, b.created_by::text, t.created_by::text,
+			t.task_type, t.pull_request_url,
 			coalesce(array_agg(ta.user_id::text) filter (where ta.user_id is not null), '{}')
 		from taskflow.tasks t
+		join taskflow.boards b on b.id = t.board_id
 		left join taskflow.task_assignees ta on ta.task_id = t.id
 		where t.id = $1 and t.deleted_at is null
-		group by t.board_id, t.task_type, t.pull_request_url
-	`, taskID).Scan(&result.BoardID, &result.TaskType, &result.PullRequestURL, &assignees)
+		group by t.board_id, b.kind, b.created_by, t.created_by, t.task_type, t.pull_request_url
+	`, taskID).Scan(&result.BoardID, &result.BoardKind, &result.BoardCreatedBy, &result.TaskCreatedBy, &result.TaskType, &result.PullRequestURL, &assignees)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return TaskAccessContext{}, ErrNotFound
 	}
@@ -403,11 +436,16 @@ func (s *Store) ListBoardsForUser(ctx context.Context, userID string) ([]model.B
 			(select count(*)::int from taskflow.board_members bm2 where bm2.board_id = b.id)
 		from taskflow.boards b
 		join taskflow.workspace_members wm on wm.user_id = $1 and wm.is_active
-		where wm.role = 'ADMIN'
-		   or exists (
-				select 1 from taskflow.board_members bm
-				where bm.board_id = b.id and bm.user_id = $1
-		   )
+		where (
+			(b.kind = 'personal' and b.created_by = $1)
+			or (b.kind <> 'personal' and (
+				wm.role = 'ADMIN'
+				or exists (
+					select 1 from taskflow.board_members bm
+					where bm.board_id = b.id and bm.user_id = $1
+				)
+			))
+		)
 		order by b.pinned desc, b.updated_at desc
 	`, userID)
 	if err != nil {
@@ -437,14 +475,18 @@ func (s *Store) ListTasksForUser(ctx context.Context, userID string) ([]model.Ta
 			t.created_by::text, t.created_by_email,
 			t.created_at, t.updated_at, t.completed_at
 		from taskflow.tasks t
+		join taskflow.boards b on b.id = t.board_id
 		join taskflow.workspace_members wm on wm.user_id = $1 and wm.is_active
 		where t.deleted_at is null
 		  and (
-			wm.role = 'ADMIN'
-			or exists (
-				select 1 from taskflow.board_members bm
-				where bm.board_id = t.board_id and bm.user_id = $1
-			)
+			(b.kind = 'personal' and b.created_by = $1)
+			or (b.kind <> 'personal' and (
+				wm.role = 'ADMIN'
+				or exists (
+					select 1 from taskflow.board_members bm
+					where bm.board_id = t.board_id and bm.user_id = $1
+				)
+			))
 		  )
 		order by t.created_at desc
 	`, userID)
@@ -587,15 +629,17 @@ func (s *Store) FindBoardByName(ctx context.Context, name string) (model.Board, 
 }
 
 func (s *Store) ListUsers(ctx context.Context) ([]model.UserRow, error) {
+	// Personal boards stay private even in the admin user listing, so the
+	// board aggregation only joins collaborative boards.
 	rows, err := s.pool.Query(ctx, `
 		select p.user_id::text, p.email, p.name, p.avatar_url,
 			wm.role, wm.is_active, p.created_at,
-			coalesce(array_agg(bm.board_id::text) filter (where bm.board_id is not null), '{}'),
+			coalesce(array_agg(b.id::text) filter (where b.id is not null), '{}'),
 			coalesce(array_agg(b.name order by b.name) filter (where b.name is not null), '{}')
 		from taskflow.profiles p
 		join taskflow.workspace_members wm on wm.user_id = p.user_id
 		left join taskflow.board_members bm on bm.user_id = p.user_id
-		left join taskflow.boards b on b.id = bm.board_id
+		left join taskflow.boards b on b.id = bm.board_id and b.kind <> '`+permissions.BoardKindPersonal+`'
 		group by p.user_id, p.email, p.name, p.avatar_url, wm.role, wm.is_active, p.created_at
 		order by p.name, p.email
 	`)
@@ -637,12 +681,12 @@ func (s *Store) ListUsersPage(ctx context.Context, search, role, status string, 
 		),
 		grouped as (
 			select f.user_id, f.email, f.name, f.avatar_url, f.role, f.is_active, f.created_at,
-				coalesce(array_agg(bm.board_id::text) filter (where bm.board_id is not null), '{}') as board_ids,
+				coalesce(array_agg(b.id::text) filter (where b.id is not null), '{}') as board_ids,
 				coalesce(array_agg(b.name order by b.name) filter (where b.name is not null), '{}') as board_names,
 				count(*) over()::int as total
 			from filtered f
 			left join taskflow.board_members bm on bm.user_id = f.user_id
-			left join taskflow.boards b on b.id = bm.board_id
+			left join taskflow.boards b on b.id = bm.board_id and b.kind <> '`+permissions.BoardKindPersonal+`'
 			group by f.user_id, f.email, f.name, f.avatar_url, f.role, f.is_active, f.created_at
 		)
 		select user_id::text, email, name, avatar_url, role, is_active, created_at, board_ids, board_names, total
@@ -865,15 +909,22 @@ func (s *Store) ReplaceUserBoards(ctx context.Context, actorID, userID string, b
 	}
 	defer tx.Rollback(ctx)
 
+	// Personal boards are owner-only. Replacing a user's collaborative
+	// memberships must not remove them from their own personal boards or add
+	// them to somebody else's.
 	if _, err := tx.Exec(ctx, `
-		delete from taskflow.board_members where user_id = $1
+		delete from taskflow.board_members bm
+		using taskflow.boards b
+		where bm.board_id = b.id and bm.user_id = $1 and b.kind <> '`+permissions.BoardKindPersonal+`'
 	`, userID); err != nil {
 		return err
 	}
 	for _, boardID := range boardIDs {
 		if _, err := tx.Exec(ctx, `
 			insert into taskflow.board_members (board_id, user_id, added_by)
-			values ($1, $2, nullif($3, '')::uuid)
+			select b.id, $2, nullif($3, '')::uuid
+			from taskflow.boards b
+			where b.id = $1 and b.kind <> '`+permissions.BoardKindPersonal+`'
 			on conflict (board_id, user_id) do nothing
 		`, boardID, userID, actorID); err != nil {
 			return err
@@ -923,11 +974,30 @@ func (s *Store) ListAudit(ctx context.Context, limit int) ([]model.AuditEntry, e
 	if limit <= 0 || limit > 500 {
 		limit = 200
 	}
+	// The audit view is admin-only, so it must not expose another user's
+	// personal board through a board, task, or checklist target.
 	rows, err := s.pool.Query(ctx, `
 		select a.id::text, a.actor_id::text, coalesce(p.name, ''),
 			a.action, a.target_type, a.target_id, a.before, a.after, a.created_at
 		from taskflow.audit_log a
 		left join taskflow.profiles p on p.user_id = a.actor_id
+		where not (
+			(a.target_type = 'board' and exists (
+				select 1 from taskflow.boards b
+				where b.id::text = a.target_id and b.kind = '`+permissions.BoardKindPersonal+`'
+			))
+			or (a.target_type = 'task' and exists (
+				select 1 from taskflow.tasks t
+				join taskflow.boards b on b.id = t.board_id
+				where t.id::text = a.target_id and b.kind = '`+permissions.BoardKindPersonal+`'
+			))
+			or (a.target_type = 'checklist_item' and exists (
+				select 1 from taskflow.checklist_items ci
+				join taskflow.tasks t on t.id = ci.task_id
+				join taskflow.boards b on b.id = t.board_id
+				where ci.id::text = a.target_id and b.kind = '`+permissions.BoardKindPersonal+`'
+			))
+		)
 		order by a.created_at desc
 		limit $1
 	`, limit)

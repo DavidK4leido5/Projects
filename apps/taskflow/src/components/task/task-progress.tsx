@@ -87,6 +87,7 @@ export function TaskProgressRing({ progress, completed, total, className }: Task
 interface TaskStatusStepperProps {
   status: TaskStatus;
   onStatusChange: (status: TaskStatus) => void;
+  disabled?: boolean;
 }
 
 /**
@@ -94,7 +95,11 @@ interface TaskStatusStepperProps {
  * highlighted, future stages stay muted. Every stage is a button so the stepper
  * doubles as a quick status switcher on desktop.
  */
-export function TaskStatusStepper({ status, onStatusChange }: TaskStatusStepperProps) {
+export function TaskStatusStepper({
+  status,
+  onStatusChange,
+  disabled = false,
+}: TaskStatusStepperProps) {
   const currentIndex = TASK_STATUSES.indexOf(status);
 
   return (
@@ -117,12 +122,14 @@ export function TaskStatusStepper({ status, onStatusChange }: TaskStatusStepperP
             ) : null}
             <button
               type="button"
+              disabled={disabled}
               onClick={() => onStatusChange(stage)}
               aria-label={`Set status to ${label}`}
               aria-current={index === currentIndex ? "step" : undefined}
               className={cn(
                 "relative z-10 flex size-[22px] items-center justify-center rounded-full border transition-colors",
                 "focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+                "disabled:cursor-default disabled:opacity-60",
                 state === "complete" &&
                   "border-primary bg-primary text-primary-foreground hover:bg-primary/90",
                 state === "current" &&
@@ -163,7 +170,11 @@ export function TaskStatusStepper({ status, onStatusChange }: TaskStatusStepperP
  * Compact stepper for the mobile progress card: five lozenges with the current
  * stage label underneath. Same buttons, smaller surface.
  */
-export function TaskCompactStepper({ status, onStatusChange }: TaskStatusStepperProps) {
+export function TaskCompactStepper({
+  status,
+  onStatusChange,
+  disabled = false,
+}: TaskStatusStepperProps) {
   const currentIndex = TASK_STATUSES.indexOf(status);
 
   return (
@@ -173,10 +184,11 @@ export function TaskCompactStepper({ status, onStatusChange }: TaskStatusStepper
           <button
             key={stage}
             type="button"
+            disabled={disabled}
             onClick={() => onStatusChange(stage)}
             aria-label={`Set status to ${getTaskStatusLabel(stage)}`}
             aria-current={index === currentIndex ? "step" : undefined}
-            className="flex h-6 flex-1 items-center rounded-full focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+            className="flex h-6 flex-1 items-center rounded-full focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-default disabled:opacity-60"
           >
             <span
               aria-hidden="true"

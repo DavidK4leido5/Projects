@@ -1,3 +1,5 @@
+import type { BoardKind } from "@/types/board";
+
 export const ROLES = ["ADMIN", "PROJECT_MANAGER", "USER"] as const;
 export type Role = (typeof ROLES)[number];
 
@@ -32,6 +34,8 @@ export const ACTIONS = {
 export type Action = (typeof ACTIONS)[keyof typeof ACTIONS];
 
 export const USER_EDITABLE_TASK_FIELDS = [
+  "title",
+  "subtitle",
   "status",
   "description",
   "priority",
@@ -72,9 +76,14 @@ export const ROLE_ACTIONS: Record<Role, readonly Action[]> = {
     ACTIONS.commentPin,
   ],
   USER: [
+    ACTIONS.boardCreate,
     ACTIONS.boardView,
+    ACTIONS.boardUpdate,
+    ACTIONS.boardDelete,
+    ACTIONS.taskCreate,
     ACTIONS.taskView,
     ACTIONS.taskUpdate,
+    ACTIONS.taskDelete,
     ACTIONS.taskMove,
     ACTIONS.taskAssignSelf,
     ACTIONS.commentCreate,
@@ -97,7 +106,13 @@ export interface PermissionUser {
 
 export interface PermissionResource {
   boardId?: string;
+  boardKind?: BoardKind;
+  isBoardOwner?: boolean;
   isMember?: boolean;
+  isAssignee?: boolean;
+  taskCreatedBy?: string;
+  /** The requested move changes the task's board, not just its status. */
+  boardChanged?: boolean;
   commentAuthorId?: string;
   targetUserId?: string;
   targetRole?: Role;
@@ -132,6 +147,34 @@ const TASK_ACTIONS = new Set<Action>([
   ACTIONS.taskAssignOthers,
 ]);
 
+const PERSONAL_BLOCKED_ACTIONS = new Set<Action>([
+  ACTIONS.boardMembersManage,
+  ACTIONS.commentCreate,
+  ACTIONS.commentView,
+  ACTIONS.commentUpdateOwn,
+  ACTIONS.commentUpdateAny,
+  ACTIONS.commentDeleteOwn,
+  ACTIONS.commentDeleteAny,
+  ACTIONS.commentResolveOwn,
+  ACTIONS.commentResolveAny,
+  ACTIONS.commentAssign,
+  ACTIONS.commentPin,
+]);
+
+/** Actions a USER owns outright on their own personal board (the server scopes them to their board). */
+const PERSONAL_OWNER_ACTIONS = new Set<Action>([
+  ACTIONS.boardUpdate,
+  ACTIONS.boardDelete,
+  ACTIONS.columnManage,
+  ACTIONS.taskCreate,
+  ACTIONS.taskUpdate,
+  ACTIONS.taskDelete,
+  ACTIONS.taskMove,
+]);
+
+const ASSIGNEE_FIELD = "assignees";
+const CROSS_BOARD_FIELD = "boardId";
+
 const COMMENT_ACTIONS = new Set<Action>([
   ACTIONS.commentCreate,
   ACTIONS.commentView,
@@ -161,8 +204,18 @@ function hasOwnership(action: Action, user: PermissionUser, resource: Permission
     case ACTIONS.commentAssign:
     case ACTIONS.commentPin:
       return user.role !== "USER";
-    case ACTIONS.taskAssignSelf:
-      return resource.targetUserId === user.id;
+    case ACTIONS.taskAssignSelf: {
+      if (resource.targetUserId !== user.id) return false;
+      // The assignee endpoint always supplies the current and resulting sets;
+      // when present they must prove the change only touches the user.
+      if (
+        resource.currentAssigneeIds === undefined ||
+        resource.resultingAssigneeIds === undefined
+      ) {
+        return true;
+      }
+      return passesUserAssigneeRules(user, resource);
+    }
     case ACTIONS.taskAssignOthers:
       return user.role !== "USER";
     default:
@@ -170,13 +223,8 @@ function hasOwnership(action: Action, user: PermissionUser, resource: Permission
   }
 }
 
-function passesTaskFieldRules(user: PermissionUser, resource: PermissionResource): boolean {
-  if (user.role !== "USER") return true;
-  const fields = resource.changedFields ?? [];
-  if (fields.length === 0) return false;
-  const whitelist = new Set<string>(USER_EDITABLE_TASK_FIELDS);
-  if (fields.some((field) => !whitelist.has(field))) return false;
-  if (!fields.some((field) => field === "assignees")) return true;
+/** A USER may only add or remove themselves; every other assignee must stay untouched. */
+function passesUserAssigneeRules(user: PermissionUser, resource: PermissionResource): boolean {
   const current = resource.currentAssigneeIds ?? [];
   const next = resource.resultingAssigneeIds ?? [];
   const otherCurrent = current.filter((id) => id !== user.id);
@@ -186,25 +234,107 @@ function passesTaskFieldRules(user: PermissionUser, resource: PermissionResource
   );
 }
 
+function passesUserTaskUpdateRules(
+  user: PermissionUser,
+  resource: PermissionResource,
+  isPersonalOwner: boolean,
+): boolean {
+  const fields = resource.changedFields ?? [];
+  if (fields.length === 0) return false;
+  // Cross-board moves are never available to a USER, not even a personal owner.
+  if (fields.includes(CROSS_BOARD_FIELD)) return false;
+  if (fields.includes(ASSIGNEE_FIELD)) {
+    // Without the current and resulting sets there is no way to prove the change
+    // only touches the user themselves, so deny rather than guess.
+    if (resource.currentAssigneeIds === undefined || resource.resultingAssigneeIds === undefined) {
+      return false;
+    }
+    if (!passesUserAssigneeRules(user, resource)) return false;
+  }
+
+  const editFields = fields.filter((field) => field !== ASSIGNEE_FIELD);
+  // Self-assignment is the one task change allowed while unassigned: it is how a
+  // USER claims a collaborative task, so it does not need the assignee gate.
+  if (editFields.length === 0) return true;
+  if (isPersonalOwner) return true;
+  if (resource.isAssignee !== true) return false;
+
+  const whitelist = new Set<string>(USER_EDITABLE_TASK_FIELDS);
+  return editFields.every((field) => whitelist.has(field));
+}
+
+/**
+ * USER-only rules layered on the role matrix: personal boards are managed by
+ * their owner, collaborative edits need an assignee, and cross-board moves are
+ * never allowed. Task creators get no exemption; taskCreatedBy is informational.
+ */
+function passesUserRules(
+  user: PermissionUser,
+  action: Action,
+  resource: PermissionResource,
+  isPersonalOwner: boolean,
+): boolean {
+  switch (action) {
+    case ACTIONS.boardUpdate:
+    case ACTIONS.boardDelete:
+    case ACTIONS.columnManage:
+    case ACTIONS.taskCreate:
+    case ACTIONS.taskDelete:
+      return isPersonalOwner;
+    case ACTIONS.taskMove:
+      return isPersonalOwner || resource.isAssignee === true;
+    case ACTIONS.taskUpdate:
+      return passesUserTaskUpdateRules(user, resource, isPersonalOwner);
+    default:
+      return true;
+  }
+}
+
 export function can(
   user: PermissionUser,
   action: Action,
   resource: PermissionResource = {},
 ): boolean {
   if (!user.isActive) return false;
-  if (!ACTION_SETS.get(user.role)?.has(action)) return false;
 
   const isAdmin = user.role === "ADMIN";
+  const isPersonal = resource.boardKind === "personal";
+  const isPersonalOwner = isPersonal && resource.isBoardOwner === true;
 
-  if (requiresBoard(action) && !isAdmin) {
-    if (!resource.boardId || resource.isMember !== true) return false;
+  // Personal boards have no comments, watchers, mentions, or member management.
+  if (isPersonal && PERSONAL_BLOCKED_ACTIONS.has(action)) return false;
+
+  const ownerGrant = isPersonalOwner && PERSONAL_OWNER_ACTIONS.has(action);
+  if (!ACTION_SETS.get(user.role)?.has(action) && !ownerGrant) return false;
+
+  // USER board creation is personal-only in the UI; the server enforces the kind.
+  if (
+    action === ACTIONS.boardCreate &&
+    user.role === "USER" &&
+    resource.boardKind !== undefined &&
+    resource.boardKind !== "personal"
+  ) {
+    return false;
+  }
+
+  if (requiresBoard(action)) {
+    if (isPersonal) {
+      if (!isPersonalOwner) return false;
+    } else if (!isAdmin) {
+      if (!resource.boardId || resource.isMember !== true) return false;
+    }
   }
 
   if (action === ACTIONS.boardMembersManage && !isAdmin && resource.targetRole === "ADMIN") {
     return false;
   }
 
-  if (action === ACTIONS.taskUpdate && !passesTaskFieldRules(user, resource)) {
+  // Only ADMIN and PROJECT_MANAGER may move a task to another board.
+  if (action === ACTIONS.taskMove && user.role === "USER" && resource.boardChanged === true) {
+    return false;
+  }
+
+  if (user.role === "USER" && !passesUserRules(user, action, resource, isPersonalOwner)) {
     return false;
   }
 

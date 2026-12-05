@@ -25,7 +25,12 @@ export function CommentsPanel({ task }: { task: Task }) {
   const boardMembers = useBoardMembers(task.boardId);
   const { currentUser, members } = useWorkspace();
   const { can } = usePermissions();
-  const canComment = can(ACTIONS.commentCreate, { boardId: task.boardId, isMember: true });
+  const canComment = can(ACTIONS.commentCreate, { boardId: task.boardId });
+  const canViewComments = can(ACTIONS.commentView, { boardId: task.boardId });
+  const resourceFor = (comment?: TaskComment) => ({
+    boardId: task.boardId,
+    commentAuthorId: comment?.authorId,
+  });
   const { typers, notifyTyping } = useTypingPresence(task.id, currentUser);
   const createComment = useCreateComment();
   const updateComment = useUpdateComment();
@@ -45,6 +50,7 @@ export function CommentsPanel({ task }: { task: Task }) {
   }, [markTaskRead, task.id]);
 
   async function handleCreate(input: CreateCommentInput): Promise<boolean> {
+    if (!canComment) return false;
     const key = crypto.randomUUID();
     const extras = input as CreateCommentInput & {
       kind?: "comment" | "post";
@@ -91,6 +97,10 @@ export function CommentsPanel({ task }: { task: Task }) {
 
   async function handleUpdate(input: UpdateCommentInput): Promise<boolean> {
     if (!editing) return false;
+    const resource = resourceFor(editing);
+    if (!can(ACTIONS.commentUpdateAny, resource) && !can(ACTIONS.commentUpdateOwn, resource)) {
+      return false;
+    }
     try {
       await updateComment.mutateAsync({
         taskId: task.id,
@@ -107,6 +117,7 @@ export function CommentsPanel({ task }: { task: Task }) {
   }
 
   async function retryPending(key: string) {
+    if (!canComment) return;
     const entry = pending.find((item) => item.key === key);
     if (!entry) return;
     setPending((current) =>
@@ -138,6 +149,10 @@ export function CommentsPanel({ task }: { task: Task }) {
   }
 
   function handleDelete(comment: TaskComment) {
+    const resource = resourceFor(comment);
+    if (!can(ACTIONS.commentDeleteAny, resource) && !can(ACTIONS.commentDeleteOwn, resource)) {
+      return;
+    }
     deleteComment.mutate(
       { taskId: task.id, commentId: comment.id },
       {
@@ -149,6 +164,10 @@ export function CommentsPanel({ task }: { task: Task }) {
   }
 
   function handleResolve(comment: TaskComment) {
+    const resource = resourceFor(comment);
+    if (!can(ACTIONS.commentResolveAny, resource) && !can(ACTIONS.commentResolveOwn, resource)) {
+      return;
+    }
     updateComment.mutate(
       {
         taskId: task.id,
@@ -164,6 +183,7 @@ export function CommentsPanel({ task }: { task: Task }) {
   }
 
   function handleAssign(comment: TaskComment, assigneeId: string | null) {
+    if (!can(ACTIONS.commentAssign, resourceFor(comment))) return;
     updateComment.mutate(
       {
         taskId: task.id,
@@ -179,6 +199,7 @@ export function CommentsPanel({ task }: { task: Task }) {
   }
 
   function handlePin(comment: TaskComment) {
+    if (!can(ACTIONS.commentPin, resourceFor(comment))) return;
     updateComment.mutate(
       {
         taskId: task.id,
@@ -192,6 +213,8 @@ export function CommentsPanel({ task }: { task: Task }) {
       },
     );
   }
+
+  if (!canViewComments) return null;
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col bg-background">

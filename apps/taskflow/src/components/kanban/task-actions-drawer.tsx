@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/drawer";
 import { StatusIcon } from "@/components/shared/status-icon";
 import { AssigneePicker } from "@/components/task/assignee-picker";
+import { useTaskPermissions } from "@/hooks/use-task-permissions";
 import { cn } from "@/lib/utils";
 import { getPriorityLabel, getTaskStatusLabel } from "@/lib/task-utils";
 import { PRIORITIES, TASK_STATUSES } from "@/types/task";
@@ -40,6 +41,16 @@ export function TaskActionsDrawer({
   canAssignOthers = true,
   currentUser,
 }: TaskActionsDrawerProps) {
+  const perms = useTaskPermissions(task, boardId);
+  const canMove = Boolean(task) && perms.canMoveTask;
+  const canChangePriority = Boolean(task) && perms.canUpdateField("priority");
+  const canAssign = perms.canAssignSelf || perms.canAssignOthers;
+
+  function changeAssignees(task: Task, memberIds: string[]) {
+    if (!perms.canSetAssignees(memberIds)) return;
+    onUpdateTask(task.id, { assigneeIds: memberIds });
+  }
+
   return (
     <Drawer open={open} onOpenChange={onOpenChange} showSwipeHandle>
       <DrawerContent className="max-h-[85dvh]">
@@ -50,86 +61,105 @@ export function TaskActionsDrawer({
               <DrawerDescription className="line-clamp-1 text-xs">{task.title}</DrawerDescription>
             </DrawerHeader>
             <div className="flex-1 overflow-y-auto overscroll-contain px-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
-              <section className="border-t border-border/60 py-3 first:border-t-0">
-                <h3 className="mb-2 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
-                  Move to
-                </h3>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {TASK_STATUSES.map((status) => {
-                    const active = task.status === status;
-                    return (
-                      <button
-                        key={status}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => onUpdateTask(task.id, { status })}
-                        className={cn(
-                          "flex h-9 items-center gap-2 rounded-lg border px-2 text-[13px] transition-colors",
-                          active
-                            ? "border-foreground/25 bg-muted font-medium"
-                            : "border-border hover:bg-muted/60",
-                        )}
-                      >
-                        <StatusIcon status={status} className="size-3.5" />
-                        <span className="truncate">{getTaskStatusLabel(status)}</span>
-                        {active ? (
-                          <Check className="ml-auto size-3.5 text-foreground" aria-hidden="true" />
-                        ) : null}
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
+              {canMove ? (
+                <section className="border-t border-border/60 py-3 first:border-t-0">
+                  <h3 className="mb-2 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+                    Move to
+                  </h3>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {TASK_STATUSES.map((status) => {
+                      const active = task.status === status;
+                      return (
+                        <button
+                          key={status}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => {
+                            if (!canMove) return;
+                            onUpdateTask(task.id, { status });
+                          }}
+                          className={cn(
+                            "flex h-9 items-center gap-2 rounded-lg border px-2 text-[13px] transition-colors",
+                            active
+                              ? "border-foreground/25 bg-muted font-medium"
+                              : "border-border hover:bg-muted/60",
+                          )}
+                        >
+                          <StatusIcon status={status} className="size-3.5" />
+                          <span className="truncate">{getTaskStatusLabel(status)}</span>
+                          {active ? (
+                            <Check
+                              className="ml-auto size-3.5 text-foreground"
+                              aria-hidden="true"
+                            />
+                          ) : null}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              ) : null}
 
-              <section className="border-t border-border/60 py-3">
-                <h3 className="mb-2 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
-                  Change priority
-                </h3>
-                <div className="flex flex-wrap gap-1.5">
-                  {PRIORITIES.map((priority) => {
-                    const active = task.priority === priority;
-                    return (
-                      <button
-                        key={priority}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => onUpdateTask(task.id, { priority })}
-                        className={cn(
-                          "inline-flex h-8 items-center rounded-lg border px-2.5 text-[12px] transition-colors",
-                          active
-                            ? "border-foreground/25 bg-muted font-medium"
-                            : "border-border hover:bg-muted/60",
-                        )}
-                      >
-                        {getPriorityLabel(priority)}
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
+              {canChangePriority ? (
+                <section className="border-t border-border/60 py-3">
+                  <h3 className="mb-2 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+                    Change priority
+                  </h3>
+                  <div className="flex flex-wrap gap-1.5">
+                    {PRIORITIES.map((priority) => {
+                      const active = task.priority === priority;
+                      return (
+                        <button
+                          key={priority}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => {
+                            if (!canChangePriority) return;
+                            onUpdateTask(task.id, { priority });
+                          }}
+                          className={cn(
+                            "inline-flex h-8 items-center rounded-lg border px-2.5 text-[12px] transition-colors",
+                            active
+                              ? "border-foreground/25 bg-muted font-medium"
+                              : "border-border hover:bg-muted/60",
+                          )}
+                        >
+                          {getPriorityLabel(priority)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              ) : null}
 
-              <section className="border-t border-border/60 py-3">
-                <h3 className="mb-2 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
-                  Assign
-                </h3>
-                <AssigneePicker
-                  boardId={boardId}
-                  value={task.assignees}
-                  onChange={(next) =>
-                    onUpdateTask(task.id, { assigneeIds: next.map((member) => member.id) })
-                  }
-                  canAssignOthers={canAssignOthers}
-                  currentUser={currentUser}
-                />
-              </section>
+              {canAssign ? (
+                <section className="border-t border-border/60 py-3">
+                  <h3 className="mb-2 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+                    Assign
+                  </h3>
+                  <AssigneePicker
+                    boardId={boardId}
+                    value={task.assignees}
+                    onChange={(next) =>
+                      changeAssignees(
+                        task,
+                        next.map((member) => member.id),
+                      )
+                    }
+                    canAssignOthers={canAssignOthers}
+                    currentUser={currentUser}
+                  />
+                </section>
+              ) : null}
 
-              {canDeleteTask ? (
+              {canDeleteTask && perms.canDeleteTask ? (
                 <section className="border-t border-border/60 py-3">
                   <Button
                     type="button"
                     variant="destructive"
                     className="w-full"
                     onClick={() => {
+                      if (!perms.canDeleteTask) return;
                       onDeleteTask(task.id);
                       onOpenChange(false);
                     }}

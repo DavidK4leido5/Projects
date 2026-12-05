@@ -1,6 +1,8 @@
 import { useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { notificationKeys } from "@/hooks/use-notifications";
 import { workspaceKey } from "@/hooks/use-workspace";
+import { useSession } from "@/lib/auth-store";
 import { supabase } from "@/lib/supabase";
 
 const TABLES = [
@@ -21,6 +23,8 @@ const TABLES = [
 
 export function RealtimeSync() {
   const queryClient = useQueryClient();
+  const session = useSession();
+  const userId = session?.user.id;
   const timer = useRef<number | null>(null);
 
   useEffect(() => {
@@ -50,13 +54,33 @@ export function RealtimeSync() {
         },
       );
     }
+
+    // RLS plus the user_id filter keeps notification events scoped to this user.
+    if (userId) {
+      const filter = `user_id=eq.${userId}`;
+      const invalidateNotifications = () => {
+        void queryClient.invalidateQueries({ queryKey: notificationKeys.root });
+      };
+      channel = channel
+        .on(
+          "postgres_changes",
+          { event: "INSERT", schema: "taskflow", table: "notifications", filter },
+          invalidateNotifications,
+        )
+        .on(
+          "postgres_changes",
+          { event: "UPDATE", schema: "taskflow", table: "notifications", filter },
+          invalidateNotifications,
+        );
+    }
+
     channel.subscribe();
 
     return () => {
       if (timer.current !== null) window.clearTimeout(timer.current);
       void supabase.removeChannel(channel);
     };
-  }, [queryClient]);
+  }, [queryClient, userId]);
 
   return null;
 }

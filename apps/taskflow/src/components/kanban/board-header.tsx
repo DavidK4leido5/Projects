@@ -16,7 +16,7 @@ import {
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { getBoardTaskTotal } from "@/lib/board-utils";
 import { getBoardIcon } from "@/lib/icon-map";
-import type { Board } from "@/types/board";
+import { isPersonalBoard, type Board } from "@/types/board";
 import type { BoardMenuAction, BoardView } from "./types";
 
 type ViewPreset = "all" | "mine" | "week" | "urgent";
@@ -53,6 +53,8 @@ export function BoardHeader({
   const Icon = getBoardIcon(board.icon);
   const taskTotal = getBoardTaskTotal(board);
   const kindLabel = board.kind.charAt(0).toUpperCase() + board.kind.slice(1);
+  const isPersonal = isPersonalBoard(board);
+  const memberCount = board.memberCount ?? board.members.length;
 
   return (
     <div className="flex flex-col gap-2.5">
@@ -97,13 +99,15 @@ export function BoardHeader({
             )}
           </div>
           <p className="truncate text-[11px] text-muted-foreground">
-            {kindLabel} board · {taskTotal} {taskTotal === 1 ? "task" : "tasks"} ·{" "}
-            {board.memberCount ?? board.members.length}{" "}
-            {(board.memberCount ?? board.members.length) === 1 ? "member" : "members"}
+            {isPersonal ? "Personal board · Private" : kindLabel + " board"} · {taskTotal}{" "}
+            {taskTotal === 1 ? "task" : "tasks"}
+            {isPersonal ? null : ` · ${memberCount} ${memberCount === 1 ? "member" : "members"}`}
           </p>
         </div>
-        <AvatarGroup members={board.members} max={4} className="max-sm:hidden" />
-        {canManageMembers ? (
+        {isPersonal ? null : (
+          <AvatarGroup members={board.members} max={4} className="max-sm:hidden" />
+        )}
+        {!isPersonal && canManageMembers ? (
           <Button
             type="button"
             variant="ghost"
@@ -117,16 +121,18 @@ export function BoardHeader({
             <span className="tabular-nums">{board.memberCount ?? board.members.length}</span>
           </Button>
         ) : null}
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={onShare}
-          className="text-muted-foreground"
-        >
-          <Share2 className="size-3.5" aria-hidden="true" />
-          Share
-        </Button>
+        {isPersonal ? null : (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={onShare}
+            className="text-muted-foreground"
+          >
+            <Share2 className="size-3.5" aria-hidden="true" />
+            Share
+          </Button>
+        )}
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -166,13 +172,15 @@ export function BoardHeader({
         </div>
         {actions}
       </div>
-      <BoardMembersDialog
-        boardId={board.id}
-        boardName={board.name}
-        open={membersOpen}
-        onOpenChange={setMembersOpen}
-        canManage={canManageMembers}
-      />
+      {isPersonal ? null : (
+        <BoardMembersDialog
+          boardId={board.id}
+          boardName={board.name}
+          open={membersOpen}
+          onOpenChange={setMembersOpen}
+          canManage={canManageMembers}
+        />
+      )}
     </div>
   );
 }

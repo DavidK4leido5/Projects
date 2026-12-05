@@ -5,6 +5,7 @@ import {
   ArchiveRestore,
   ArrowUpRight,
   LayoutGrid,
+  Lock,
   MoreHorizontal,
   Pencil,
   Pin,
@@ -27,7 +28,7 @@ import { Input } from "@/components/ui/input";
 import { getBoardInProgress, getBoardTaskTotal } from "@/lib/board-utils";
 import { getBoardIcon } from "@/lib/icon-map";
 import { cn } from "@/lib/utils";
-import type { Board } from "@/types/board";
+import { isPersonalBoard, type Board } from "@/types/board";
 import { BOARD_KIND_LABEL, formatUpdatedAgo } from "./board-display";
 
 interface BoardActionsProps {
@@ -155,6 +156,7 @@ export function BoardCard({
   const inProgress = getBoardInProgress(board);
   const href = "/boards/" + board.id;
   const description = board.description?.trim() || "No description yet.";
+  const isPersonal = isPersonalBoard(board);
 
   function commitRename() {
     const next = draftName.trim();
@@ -214,7 +216,9 @@ export function BoardCard({
               </h3>
             )}
             <p className="mt-0.5 flex items-center gap-1.5 text-[11px] leading-4 text-muted-foreground">
-              <span>{BOARD_KIND_LABEL[board.kind]} board</span>
+              <span>
+                {isPersonal ? "Personal · Private" : BOARD_KIND_LABEL[board.kind] + " board"}
+              </span>
               {board.archived ? (
                 <>
                   <span aria-hidden="true">·</span>
@@ -264,7 +268,14 @@ export function BoardCard({
         </div>
 
         <div className="mt-auto flex items-center gap-2 pt-3.5">
-          <AvatarGroup members={board.members} max={3} />
+          {isPersonal ? (
+            <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground">
+              <Lock className="size-3" aria-hidden="true" />
+              Only you
+            </span>
+          ) : (
+            <AvatarGroup members={board.members} max={3} />
+          )}
           <span className="truncate text-[11px] text-muted-foreground">
             Updated {formatUpdatedAgo(board.updatedAt)}
           </span>
@@ -321,6 +332,7 @@ export function BoardRow({
   const totalTasks = getBoardTaskTotal(board);
   const inProgress = getBoardInProgress(board);
   const href = "/boards/" + board.id;
+  const isPersonal = isPersonalBoard(board);
 
   return (
     <div
@@ -349,7 +361,7 @@ export function BoardRow({
             ) : null}
           </div>
           <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
-            <span>{BOARD_KIND_LABEL[board.kind]}</span>
+            <span>{isPersonal ? "Personal · Private" : BOARD_KIND_LABEL[board.kind]}</span>
             <span aria-hidden="true">·</span>
             <span className="tabular-nums">
               {totalTasks} {totalTasks === 1 ? "task" : "tasks"}
@@ -372,7 +384,9 @@ export function BoardRow({
         <span className="w-9 shrink-0 text-right text-[11px] font-medium tabular-nums text-foreground md:hidden">
           {board.progress}%
         </span>
-        <AvatarGroup members={board.members} max={3} className="hidden shrink-0 lg:flex" />
+        {isPersonal ? null : (
+          <AvatarGroup members={board.members} max={3} className="hidden shrink-0 lg:flex" />
+        )}
         {canManage ? (
           <div className="pointer-events-auto">
             <BoardActionsMenu

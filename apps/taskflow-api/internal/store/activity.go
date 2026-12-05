@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/davidk4leido5/taskflow-api/internal/notification"
 )
 
 type activityLine struct {
@@ -16,36 +18,13 @@ type activityLine struct {
 	Payload map[string]any
 }
 
-func statusTitle(status string) string {
-	switch status {
-	case "backlog":
-		return "Backlog"
-	case "todo":
-		return "To Do"
-	case "in_progress":
-		return "In Progress"
-	case "in_review":
-		return "In Review"
-	case "done":
-		return "Done"
-	default:
-		return status
-	}
-}
+func statusTitle(status string) string { return notification.StatusTitle(status) }
 
-func priorityTitle(priority string) string {
-	switch priority {
-	case "low":
-		return "Low"
-	case "medium":
-		return "Medium"
-	case "high":
-		return "High"
-	case "urgent":
-		return "Urgent"
-	default:
-		return priority
-	}
+func priorityTitle(priority string) string { return notification.PriorityTitle(priority) }
+
+func payloadString(payload map[string]any, key string) string {
+	value, _ := payload[key].(string)
+	return value
 }
 
 func (s *Store) addActivity(

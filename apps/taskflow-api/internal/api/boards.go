@@ -157,11 +157,25 @@ type boardRequest struct {
 	Archived    bool   `json:"archived"`
 }
 
+func validBoardKind(kind string) bool {
+	return kind == permissions.BoardKindPersonal ||
+		kind == permissions.BoardKindTeam ||
+		kind == permissions.BoardKindProject
+}
+
+// personalAssigneeIDsValid reports whether every requested assignee is the
+// personal board owner. Personal boards have no other members.
+func personalAssigneeIDsValid(ownerID string, userIDs []string) bool {
+	for _, userID := range userIDs {
+		if userID != ownerID {
+			return false
+		}
+	}
+	return true
+}
+
 func (a *API) createBoard(w http.ResponseWriter, r *http.Request) {
 	user := currentUser(r)
-	if !a.authorizeGlobal(w, user, permissions.ActionBoardCreate, permissions.Resource{}) {
-		return
-	}
 	var request boardRequest
 	if err := decodeJSON(r, &request); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -172,12 +186,21 @@ func (a *API) createBoard(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "name is required and must be 80 characters or fewer")
 		return
 	}
-	if request.Kind != "personal" && request.Kind != "team" && request.Kind != "project" {
+	kind := strings.TrimSpace(strings.ToLower(request.Kind))
+	if kind == "" && user.Role == permissions.RoleUser {
+		kind = permissions.BoardKindPersonal
+	}
+	if !validBoardKind(kind) {
 		writeError(w, http.StatusBadRequest, "invalid board kind")
 		return
 	}
+	// USER accounts may only create personal boards. The policy also enforces
+	// this; rejecting here keeps the error explicit.
+	if !a.authorizeGlobal(w, user, permissions.ActionBoardCreate, permissions.Resource{BoardKind: kind}) {
+		return
+	}
 	board, err := a.store.CreateBoard(r.Context(), model.Board{
-		Name: request.Name, Description: strings.TrimSpace(request.Description), Kind: request.Kind,
+		Name: request.Name, Description: strings.TrimSpace(request.Description), Kind: kind,
 		Tint: request.Tint, Icon: request.Icon, Pinned: request.Pinned, Archived: request.Archived, CreatedBy: user.ID,
 	})
 	if err != nil {
@@ -245,9 +268,32 @@ func (a *API) patchBoard(w http.ResponseWriter, r *http.Request) {
 		}
 		request.Name = &name
 	}
-	if request.Kind != nil && *request.Kind != "personal" && *request.Kind != "team" && *request.Kind != "project" {
-		writeError(w, http.StatusBadRequest, "invalid board kind")
+	if request.Kind != nil {
+		kind := strings.TrimSpace(strings.ToLower(*request.Kind))
+		if !validBoardKind(kind) {
+			writeError(w, http.StatusBadRequest, "invalid board kind")
+			return
+		}
+		request.Kind = &kind
+	}
+	if user.Role == permissions.RoleUser && request.Kind != nil && *request.Kind != permissions.BoardKindPersonal {
+		writeError(w, http.StatusForbidden, "users cannot convert a personal board into a collaborative board")
 		return
+	}
+	if request.Kind != nil && *request.Kind == permissions.BoardKindPersonal {
+		// A collaborative board can have several members, which is exactly the
+		// state a personal board must never have. Only a board that is already
+		// personal can keep that kind.
+		access, err := a.store.BoardAccessContext(r.Context(), user.ID, id)
+		if err != nil {
+			a.logger.Error("load board access", "error", err)
+			writeError(w, http.StatusInternalServerError, "could not check board")
+			return
+		}
+		if access.Kind != permissions.BoardKindPersonal {
+			writeError(w, http.StatusConflict, "collaborative boards cannot be converted to personal")
+			return
+		}
 	}
 	board, err := a.store.UpdateBoard(r.Context(), id, store.BoardPatch{
 		Name: request.Name, Description: request.Description, Kind: request.Kind,
@@ -298,6 +344,16 @@ func (a *API) listBoardMembers(w http.ResponseWriter, r *http.Request) {
 	user, _ := r.Context().Value(userKey).(auth.User)
 	id := r.PathValue("id")
 	if !a.authorizeBoardAction(r.Context(), w, user, id, permissions.ActionBoardView, permissions.Resource{}) {
+		return
+	}
+	access, err := a.store.BoardAccessContext(r.Context(), user.ID, id)
+	if err != nil {
+		a.logger.Error("load board access", "error", err)
+		writeError(w, http.StatusInternalServerError, "could not load board")
+		return
+	}
+	if access.Kind == permissions.BoardKindPersonal {
+		writeError(w, http.StatusForbidden, "member management is not available on personal boards")
 		return
 	}
 	if r.URL.Query().Get("page") == "" {
@@ -484,16 +540,6 @@ func (a *API) setTaskLabels(w http.ResponseWriter, r *http.Request) {
 func (a *API) setTaskAssignees(w http.ResponseWriter, r *http.Request) {
 	user := currentUser(r)
 	taskID := r.PathValue("id")
-	taskContext, err := a.store.TaskAccessContext(r.Context(), taskID)
-	if errors.Is(err, store.ErrNotFound) {
-		writeError(w, http.StatusNotFound, "task not found")
-		return
-	}
-	if err != nil {
-		a.logger.Error("load task access", "error", err)
-		writeError(w, http.StatusInternalServerError, "could not check task access")
-		return
-	}
 	var request struct {
 		UserIDs []string `json:"userIds"`
 	}
@@ -504,11 +550,27 @@ func (a *API) setTaskAssignees(w http.ResponseWriter, r *http.Request) {
 	for i, id := range request.UserIDs {
 		request.UserIDs[i] = strings.TrimSpace(id)
 	}
-	current := taskContext.AssigneeIDs
-	resulting := request.UserIDs
+	action := permissions.ActionTaskAssignOthers
 	if user.Role == permissions.RoleUser {
-		otherCurrent := difference(current, user.ID)
-		otherResulting := difference(resulting, user.ID)
+		action = permissions.ActionTaskAssignSelf
+	}
+	taskContext, ok := a.authorizeTaskAction(r.Context(), w, user, taskID, action, permissions.Resource{
+		TargetUserID:         user.ID,
+		ResultingAssigneeIDs: request.UserIDs,
+	})
+	if !ok {
+		return
+	}
+	if taskContext.BoardKind == permissions.BoardKindPersonal {
+		// A personal board has one member, its owner. Arbitrary assignees are
+		// not workspace-visible through it.
+		if !personalAssigneeIDsValid(taskContext.BoardCreatedBy, request.UserIDs) {
+			writeError(w, http.StatusForbidden, "only the board owner can be assigned on a personal board")
+			return
+		}
+	} else if user.Role == permissions.RoleUser {
+		otherCurrent := difference(taskContext.AssigneeIDs, user.ID)
+		otherResulting := difference(request.UserIDs, user.ID)
 		if len(otherCurrent) != len(otherResulting) {
 			writeError(w, http.StatusForbidden, "you may only assign or unassign yourself")
 			return
@@ -519,17 +581,6 @@ func (a *API) setTaskAssignees(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-	}
-	action := permissions.ActionTaskAssignOthers
-	if user.Role == permissions.RoleUser {
-		action = permissions.ActionTaskAssignSelf
-	}
-	if !a.authorizeBoardAction(r.Context(), w, user, taskContext.BoardID, action, permissions.Resource{
-		TargetUserID:         user.ID,
-		CurrentAssigneeIDs:   current,
-		ResultingAssigneeIDs: resulting,
-	}) {
-		return
 	}
 	members, err := a.store.BoardMembers(r.Context(), taskContext.BoardID)
 	if err != nil {
@@ -644,14 +695,6 @@ func (a *API) patchChecklistItem(w http.ResponseWriter, r *http.Request) {
 			patch.CommitSHA = &sha
 		}
 	}
-	if taskContext.TaskType == model.TaskTypeDeveloper && user.Role == permissions.RoleUser {
-		editsCommitSHA := request.CommitSHA.Set
-		marksCompleted := request.Completed != nil && *request.Completed
-		if (editsCommitSHA || marksCompleted) && !containsString(taskContext.AssigneeIDs, user.ID) {
-			writeError(w, http.StatusForbidden, "you can only change commitSha or complete checklist items on tasks assigned to you")
-			return
-		}
-	}
 	update, err := a.store.UpdateChecklistItem(r.Context(), itemID, patch, user.ID, user.Email)
 	if errors.Is(err, store.ErrCommitSHARequired) || errors.Is(err, store.ErrNotDeveloperTask) {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -764,7 +807,7 @@ type createCommentRequest struct {
 func (a *API) createComment(w http.ResponseWriter, r *http.Request) {
 	user, _ := r.Context().Value(userKey).(auth.User)
 	taskID := r.PathValue("id")
-	if _, ok := a.authorizeTaskAction(r.Context(), w, user, taskID, permissions.ActionTaskUpdate, permissions.Resource{ChangedFields: []string{"checklist"}}); !ok {
+	if _, ok := a.authorizeTaskAction(r.Context(), w, user, taskID, permissions.ActionCommentCreate, permissions.Resource{}); !ok {
 		return
 	}
 	var request createCommentRequest
