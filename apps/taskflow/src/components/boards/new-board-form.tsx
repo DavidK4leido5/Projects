@@ -159,7 +159,6 @@ export function NewBoardForm({
           ? "Create a private board that only you can see."
           : "Create a focused space for a project, a team, or a personal list."
       }
-      className="max-md:pb-[calc(4.5rem+env(safe-area-inset-bottom))]"
       footer={
         <div className="flex items-center justify-end gap-2">
           <Button
