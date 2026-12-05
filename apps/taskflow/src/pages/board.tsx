@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 import { useParams, useRouter } from "@/lib/navigation";
 import { LayoutGrid, SearchX } from "lucide-react";
 import { toast } from "sonner";
@@ -30,8 +31,10 @@ import {
   type BoardViewParams,
 } from "@/lib/board-view-params";
 import { useAppStore, selectBoardView } from "@/stores/app-store";
+import { useSessionUserId } from "@/stores/session-store";
+import { boardMembersQueryOptions } from "@/lib/query-keys";
 import { isPersonalBoard } from "@/types/board";
-import type { Task, TaskStatus } from "@/types/task";
+import type { Member, Task, TaskStatus } from "@/types/task";
 import { useSearchDraft } from "@/components/boards/use-search-draft";
 
 const KanbanBoard = lazy(() =>
@@ -69,20 +72,38 @@ function BoardView({ boardId }: { boardId: string }) {
   const router = useRouter();
   const navigate = useNavigate();
   const location = useLocation();
-  const { boards, tasks: workspaceTasks, labels, members, currentUser } = useWorkspace();
+  const { boards, tasks: workspaceTasks, labels, currentUser } = useWorkspace();
+  const userId = useSessionUserId();
   const board = boards.find((item) => item.id === boardId);
   const isPersonal = board ? isPersonalBoard(board) : false;
-  // Personal boards have a single owner, so every member-facing control only
-  // ever receives the current user. Collaborative boards keep the full list.
-  const boardMembers = useMemo(
-    () => (isPersonal ? [currentUser] : members),
-    [currentUser, isPersonal, members],
-  );
+  // Member-facing controls must use board membership, not the workspace user
+  // directory. The assignee picker already reads this query; the filter panel
+  // and create-task form now share the same board-scoped list.
+  const boardMembersQuery = useQuery({
+    ...boardMembersQueryOptions(boardId, userId),
+    enabled: Boolean(board) && !isPersonal,
+  });
+  const boardMembers = useMemo<Member[]>(() => {
+    if (isPersonal) return [currentUser];
+    const members = new Map<string, Member>();
+    for (const membership of boardMembersQuery.data ?? []) {
+      if (!membership.isActive) continue;
+      members.set(membership.userId, {
+        id: membership.userId,
+        name: membership.name,
+        email: membership.email,
+        avatarUrl: membership.avatarUrl,
+        role: membership.role,
+      });
+    }
+    if (!members.has(currentUser.id)) members.set(currentUser.id, currentUser);
+    return [...members.values()];
+  }, [boardMembersQuery.data, currentUser, isPersonal]);
   const boardTasks = useMemo(
     () => workspaceTasks.filter((task) => task.boardId === boardId),
     [boardId, workspaceTasks],
   );
-  const tasksWithOverlays = useTaskOverlays(boardTasks, members);
+  const tasksWithOverlays = useTaskOverlays(boardTasks, boardMembers);
 
   const { params: urlParams } = useBoardViewParams();
   const [routeSearchParams, setSearchParams] = useSearchParams();
@@ -330,7 +351,10 @@ function BoardView({ boardId }: { boardId: string }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 lg:h-full">
       <MobileToolbar
+        boardId={boardId}
         board={board}
+        currentUser={currentUser}
+        isPersonal={isPersonal}
         view={currentView}
         onViewChange={changeView}
         search={search.value}
@@ -344,6 +368,7 @@ function BoardView({ boardId }: { boardId: string }) {
       <div className="hidden min-h-0 flex-1 flex-col gap-3 lg:flex">
         <BoardHeader
           board={board}
+          members={boardMembers}
           view={currentView}
           onViewChange={changeView}
           onBoardAction={handleBoardAction}
@@ -353,6 +378,9 @@ function BoardView({ boardId }: { boardId: string }) {
           canManageMembers={!isPersonal && canManageMembers}
           actions={
             <BoardToolbar
+              boardId={boardId}
+              currentUser={currentUser}
+              isPersonal={isPersonal}
               search={search.value}
               onSearchChange={handleSearchChange}
               filters={urlParams.filters}

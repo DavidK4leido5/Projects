@@ -25,7 +25,7 @@ import { TaskDescription } from "@/components/task/task-description";
 import { TaskHero } from "@/components/task/task-hero";
 import { TaskMetadata } from "@/components/task/task-metadata";
 import { TaskMobileBar } from "@/components/task/task-mobile-bar";
-import { TaskPageError } from "@/components/task/task-page-states";
+import { TaskUnavailable } from "@/components/task/task-page-states";
 import { TaskTopBar } from "@/components/task/task-top-bar";
 import { getChecklistCount, getTaskProgress } from "@/lib/task-utils";
 import { useAppStore } from "@/stores/app-store";
@@ -49,14 +49,7 @@ export default function TaskPage() {
     (location.state as { boardHref?: string } | null)?.boardHref ?? `/boards/${boardId}`;
 
   if (!board || !task) {
-    return (
-      <TaskPageError
-        boardId={boardId}
-        boardName={board?.name}
-        boardHref={boardHref}
-        onRetry={() => window.location.reload()}
-      />
-    );
+    return <TaskUnavailable boardId={boardId} boardName={board?.name} boardHref={boardHref} />;
   }
 
   return <TaskDetail board={board} task={task} workspace={workspace} boardHref={boardHref} />;

@@ -24,7 +24,10 @@ import type { BoardFilters, BoardView } from "./types";
  * so this is a slim contextual strip with the board-specific controls.
  */
 interface MobileToolbarProps {
+  boardId: string;
   board: Board;
+  currentUser: Member;
+  isPersonal?: boolean;
   view: BoardView;
   onViewChange: (view: BoardView) => void;
   search: string;
@@ -36,7 +39,10 @@ interface MobileToolbarProps {
 }
 
 export function MobileToolbar({
+  boardId,
   board,
+  currentUser,
+  isPersonal = false,
   view,
   onViewChange,
   search,
@@ -58,7 +64,7 @@ export function MobileToolbar({
         <TintedIconTile icon={Icon} tint={board.tint} size="sm" />
         <p className="min-w-0 flex-1 truncate px-1 text-[11px] text-muted-foreground">
           {taskTotal} {taskTotal === 1 ? "task" : "tasks"} ·{" "}
-          {isPersonalBoard(board) ? "Private" : board.members.length + " members"}
+          {isPersonalBoard(board) ? "Private" : members.length + " members"}
         </p>
 
         <div
@@ -165,9 +171,12 @@ export function MobileToolbar({
           </DrawerHeader>
           <div className="flex-1 overflow-y-auto overscroll-contain px-4">
             <FilterPanel
+              boardId={boardId}
+              isPersonal={isPersonal}
               filters={filters}
               onChange={onFiltersChange}
               members={members}
+              currentUser={currentUser}
               labels={labels}
             />
           </div>

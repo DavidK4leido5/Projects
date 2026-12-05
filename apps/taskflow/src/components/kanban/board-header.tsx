@@ -17,12 +17,15 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { getBoardTaskTotal } from "@/lib/board-utils";
 import { getBoardIcon } from "@/lib/icon-map";
 import { isPersonalBoard, type Board } from "@/types/board";
+import type { Member } from "@/types/task";
 import type { BoardMenuAction, BoardView } from "./types";
 
 type ViewPreset = "all" | "mine" | "week" | "urgent";
 
 interface BoardHeaderProps {
   board: Board;
+  /** Actual board members, not the workspace user directory. */
+  members?: Member[];
   view: BoardView;
   onViewChange: (view: BoardView) => void;
   /** INTEGRATION: wire to the board settings mutations (rename, icon, duplicate, archive). */
@@ -40,6 +43,7 @@ interface BoardHeaderProps {
 
 export function BoardHeader({
   board,
+  members,
   view,
   onViewChange,
   onBoardAction,
@@ -54,7 +58,8 @@ export function BoardHeader({
   const taskTotal = getBoardTaskTotal(board);
   const kindLabel = board.kind.charAt(0).toUpperCase() + board.kind.slice(1);
   const isPersonal = isPersonalBoard(board);
-  const memberCount = board.memberCount ?? board.members.length;
+  const memberList = members ?? board.members;
+  const memberCount = board.memberCount ?? memberList.length;
 
   return (
     <div className="flex flex-col gap-2.5">
@@ -104,9 +109,7 @@ export function BoardHeader({
             {isPersonal ? null : ` · ${memberCount} ${memberCount === 1 ? "member" : "members"}`}
           </p>
         </div>
-        {isPersonal ? null : (
-          <AvatarGroup members={board.members} max={4} className="max-sm:hidden" />
-        )}
+        {isPersonal ? null : <AvatarGroup members={memberList} max={4} className="max-sm:hidden" />}
         {!isPersonal && canManageMembers ? (
           <Button
             type="button"
@@ -118,7 +121,7 @@ export function BoardHeader({
             onClick={() => setMembersOpen(true)}
           >
             <Users className="size-3.5" aria-hidden="true" />
-            <span className="tabular-nums">{board.memberCount ?? board.members.length}</span>
+            <span className="tabular-nums">{memberCount}</span>
           </Button>
         ) : null}
         {isPersonal ? null : (

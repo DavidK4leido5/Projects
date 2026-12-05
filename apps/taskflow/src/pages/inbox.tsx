@@ -1,4 +1,4 @@
-import { useState, type UIEvent } from "react";
+import { useMemo, useState, type UIEvent } from "react";
 import { formatDistanceToNow } from "date-fns";
 import {
   AtSign,
@@ -17,13 +17,18 @@ import { MemberAvatar } from "@/components/members/member-avatar";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
+import { useWorkspace } from "@/hooks/use-workspace";
 import {
   useMarkAllNotificationsRead,
   useMarkNotificationRead,
   useNotificationUnreadCount,
   useNotifications,
 } from "@/hooks/use-notifications";
-import { NOTIFICATION_FILTERS, notificationHref } from "@/lib/notifications";
+import {
+  NOTIFICATION_FILTERS,
+  notificationHref,
+  type NotificationAvailability,
+} from "@/lib/notifications";
 import { cn } from "@/lib/utils";
 import type { NotificationFilter, NotificationItem } from "@/types/notification";
 
@@ -71,13 +76,15 @@ function relativeTime(value: string): string {
 
 function NotificationRow({
   item,
+  available,
   onOpen,
 }: {
   item: NotificationItem;
+  available: NotificationAvailability;
   onOpen: (item: NotificationItem) => void;
 }) {
   const unread = !item.readAt;
-  const href = notificationHref(item);
+  const href = notificationHref(item, available);
   const className = cn(
     "flex w-full items-start gap-3 rounded-xl border border-border/70 bg-background px-3 py-3 text-left outline-none transition-colors",
     "hover:bg-muted/40 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40",
@@ -176,8 +183,19 @@ export default function InboxPage() {
   const markRead = useMarkNotificationRead();
   const markAllRead = useMarkAllNotificationsRead();
 
+  const workspace = useWorkspace();
   const items = notifications.data?.pages.flatMap((page) => page.items) ?? [];
   const empty = EMPTY_STATES[filter];
+  // Notifications outlive tasks and board memberships. Resolve links against
+  // the current workspace so a deleted task falls back to its board and a
+  // revoked board stays as a read-only inbox row instead of a dead end.
+  const available = useMemo<NotificationAvailability>(
+    () => ({
+      taskIds: new Set(workspace.tasks.map((task) => task.id)),
+      boardIds: new Set(workspace.boards.map((board) => board.id)),
+    }),
+    [workspace.boards, workspace.tasks],
+  );
 
   const sentinelRef = useInfiniteScroll<HTMLDivElement>(
     Boolean(notifications.hasNextPage) && !notifications.isFetchingNextPage,
@@ -285,7 +303,12 @@ export default function InboxPage() {
           <>
             <ul className="flex flex-col gap-1.5">
               {items.map((item) => (
-                <NotificationRow key={item.id} item={item} onOpen={openNotification} />
+                <NotificationRow
+                  key={item.id}
+                  item={item}
+                  available={available}
+                  onOpen={openNotification}
+                />
               ))}
             </ul>
             <div ref={sentinelRef} aria-hidden="true" className="h-px w-full" />

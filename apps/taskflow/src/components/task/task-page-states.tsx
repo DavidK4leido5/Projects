@@ -1,6 +1,6 @@
-import { CircleAlert, RotateCcw } from "lucide-react";
+import { FileX2 } from "lucide-react";
 import { Link } from "@/components/shared/app-link";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
@@ -50,48 +50,49 @@ export function TaskPageSkeleton() {
   );
 }
 
-interface TaskPageErrorProps {
+interface TaskUnavailableProps {
   boardId?: string;
   boardName?: string;
   /** Board URL with filters, so Back restores the filtered board view. */
   boardHref?: string;
-  onRetry: () => void;
 }
 
 /**
- * Inline recoverable error. Keeps the page shell intact so a failed lookup never
- * blanks the route; "Try again" re-runs the loader via the retry callback.
+ * A task missing from the fully loaded workspace is gone, not loading. Keep the
+ * route shell intact and offer a way out; never bounce a notification click
+ * into a retry loop or an error toast.
  */
-export function TaskPageError({ boardId, boardName, boardHref, onRetry }: TaskPageErrorProps) {
+export function TaskUnavailable({ boardId, boardName, boardHref }: TaskUnavailableProps) {
   return (
-    <div
-      role="alert"
-      className="flex min-h-[50vh] flex-col items-center justify-center px-4 py-12 text-center"
-    >
-      <span className="mb-3 flex size-9 items-center justify-center rounded-lg bg-destructive/10 text-destructive">
-        <CircleAlert className="size-4" aria-hidden="true" />
+    <div className="flex min-h-[50vh] flex-col items-center justify-center px-4 py-12 text-center">
+      <span className="mb-3 flex size-9 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+        <FileX2 className="size-4" aria-hidden="true" />
       </span>
-      <h1 className="text-[15px] font-semibold tracking-tight">Couldn&apos;t load this task</h1>
+      <h1 className="text-[15px] font-semibold tracking-tight">This task isn't available</h1>
       <p className="mt-1 max-w-sm text-xs leading-relaxed text-muted-foreground">
-        The task may have been moved, deleted, or the link is out of date. Retry the lookup or head
-        back to the board.
+        It may have been deleted, or you may no longer have access to its board.
       </p>
       <div className="mt-4 flex items-center gap-2">
-        <Button variant="outline" size="sm" onClick={onRetry}>
-          <RotateCcw className="size-3.5" aria-hidden="true" />
-          Try again
-        </Button>
         {boardId ? (
           <Link
             href={boardHref ?? `/boards/${boardId}`}
-            className={cn(
-              buttonVariants({ variant: "ghost", size: "sm" }),
-              "text-muted-foreground",
-            )}
+            className={cn(buttonVariants({ size: "sm" }), "gap-1.5")}
           >
             Back to {boardName ?? "board"}
           </Link>
         ) : null}
+        <Link
+          href="/boards"
+          className={cn(buttonVariants({ variant: "outline", size: "sm" }), "gap-1.5")}
+        >
+          All boards
+        </Link>
+        <Link
+          href="/inbox"
+          className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "text-muted-foreground")}
+        >
+          Inbox
+        </Link>
       </div>
     </div>
   );

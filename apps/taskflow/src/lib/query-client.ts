@@ -31,12 +31,12 @@ function notifyAccessError(error: unknown): void {
 
   // Never invalidate from an error handler: a repeating 403 used to trigger a
   // refetch loop. Just surface the failure once.
-  if (error.status !== 403 && error.status !== 404) return;
+  // 404s are rendered inline by the page/drawer that owns the resource. A
+  // global toast turns background refetches of a just-deleted task into
+  // repeated popups, so only permission failures surface here.
+  if (error.status !== 403) return;
 
-  const message =
-    error.status === 403
-      ? "You don't have permission to do that."
-      : "That item is no longer available.";
+  const message = "You don't have permission to do that.";
   const now = Date.now();
   if (message === lastNotice && now - lastNoticeAt < NOTICE_DEDUPE_MS) return;
   lastNotice = message;

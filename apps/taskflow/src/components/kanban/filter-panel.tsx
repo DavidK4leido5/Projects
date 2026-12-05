@@ -1,5 +1,4 @@
 import { Flag, Siren } from "lucide-react";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -9,7 +8,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import { getAvatarGradient, getInitials, getPriorityLabel } from "@/lib/task-utils";
+import { getPriorityLabel } from "@/lib/task-utils";
+import { BoardMemberResults } from "@/components/task/assignee-picker";
 import { PRIORITIES } from "@/types/task";
 import type { Member, Priority, TaskLabel } from "@/types/task";
 import { countActiveFilters } from "./filters";
@@ -24,9 +24,13 @@ const DUE_OPTIONS: Array<{ value: DueFilter; label: string }> = [
 ];
 
 interface FilterPanelProps {
+  boardId: string;
+  /** Personal boards have no member list endpoint; assigning is always the owner. */
+  isPersonal?: boolean;
   filters: BoardFilters;
   onChange: (filters: BoardFilters) => void;
   members: Member[];
+  currentUser: Member;
   labels: TaskLabel[];
   className?: string;
 }
@@ -35,49 +39,36 @@ function toggleValue<T>(values: T[], value: T): T[] {
   return values.includes(value) ? values.filter((item) => item !== value) : [...values, value];
 }
 
-export function FilterPanel({ filters, onChange, members, labels, className }: FilterPanelProps) {
+export function FilterPanel({
+  boardId,
+  isPersonal = false,
+  filters,
+  onChange,
+  members,
+  currentUser,
+  labels,
+  className,
+}: FilterPanelProps) {
   const activeCount = countActiveFilters(filters);
 
   return (
     <div className={cn("flex flex-col gap-3", className)}>
-      <section className="flex flex-col gap-1.5">
-        <h3 className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
-          Assignee
-        </h3>
-        <div className="flex flex-wrap gap-1">
-          {members.map((member) => {
-            const active = filters.assignees.includes(member.id);
-            return (
-              <button
-                key={member.id}
-                type="button"
-                aria-pressed={active}
-                onClick={() =>
-                  onChange({ ...filters, assignees: toggleValue(filters.assignees, member.id) })
-                }
-                className={cn(
-                  "inline-flex h-6 items-center gap-1.5 rounded-full border pr-2 pl-1 text-[11px] font-medium transition-colors",
-                  active
-                    ? "border-foreground/20 bg-foreground text-background"
-                    : "border-border bg-background text-muted-foreground hover:text-foreground",
-                )}
-              >
-                <Avatar size="sm" className="size-4">
-                  <AvatarFallback
-                    className={cn(
-                      "bg-gradient-to-br text-[8px] font-semibold",
-                      getAvatarGradient(member.id),
-                    )}
-                  >
-                    {getInitials(member.name)}
-                  </AvatarFallback>
-                </Avatar>
-                {member.name.split(" ")[0]}
-              </button>
-            );
-          })}
-        </div>
-      </section>
+      {isPersonal ? null : (
+        <section className="flex flex-col gap-1.5">
+          <h3 className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
+            Assignee
+          </h3>
+          <BoardMemberResults
+            boardId={boardId}
+            members={members.filter((member) => filters.assignees.includes(member.id))}
+            currentUser={currentUser}
+            autoFocus={false}
+            onToggle={(member) =>
+              onChange({ ...filters, assignees: toggleValue(filters.assignees, member.id) })
+            }
+          />
+        </section>
+      )}
 
       <section className="flex flex-col gap-1.5">
         <h3 className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">

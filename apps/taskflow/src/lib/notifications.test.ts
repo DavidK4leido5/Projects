@@ -108,6 +108,40 @@ describe("mapNotification", () => {
     expect(notificationHref(item)).toBe("/boards/board-1/tasks/task-1");
   });
 
+  it("does not trust a payload task href after the task id is nulled", () => {
+    const item = mapNotification(
+      row({
+        task_id: null,
+        payload: { href: "/boards/board-1/tasks/deleted-task", boardName: "Website Refresh" },
+      }),
+    );
+
+    expect(item.href).toBe("/boards/board-1/tasks/deleted-task");
+    expect(notificationHref(item)).toBe("/boards/board-1");
+  });
+
+  it("falls back to the board when the task was deleted", () => {
+    const item = mapNotification(taskRow());
+
+    expect(
+      notificationHref(item, {
+        taskIds: new Set<string>(),
+        boardIds: new Set(["board-1"]),
+      }),
+    ).toBe("/boards/board-1");
+  });
+
+  it("returns no link when the user no longer has access to the board", () => {
+    const item = mapNotification(taskRow());
+
+    expect(
+      notificationHref(item, {
+        taskIds: new Set(["task-1"]),
+        boardIds: new Set<string>(),
+      }),
+    ).toBeNull();
+  });
+
   it("rejects worker hrefs that leave the app", () => {
     for (const href of [
       "javascript:alert(1)",

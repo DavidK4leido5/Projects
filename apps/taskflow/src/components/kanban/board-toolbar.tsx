@@ -31,6 +31,9 @@ const GROUP_OPTIONS: Array<{ value: GroupKey; label: string }> = [
 ];
 
 interface BoardToolbarProps {
+  boardId: string;
+  currentUser: Member;
+  isPersonal?: boolean;
   search: string;
   onSearchChange: (value: string) => void;
   filters: BoardFilters;
@@ -50,6 +53,9 @@ interface BoardToolbarProps {
 }
 
 export function BoardToolbar({
+  boardId,
+  currentUser,
+  isPersonal = false,
   search,
   onSearchChange,
   filters,
@@ -111,9 +117,12 @@ export function BoardToolbar({
         </PopoverTrigger>
         <PopoverContent align="end" className="w-[320px] p-3">
           <FilterPanel
+            boardId={boardId}
+            isPersonal={isPersonal}
             filters={filters}
             onChange={onFiltersChange}
             members={members}
+            currentUser={currentUser}
             labels={labels}
           />
         </PopoverContent>

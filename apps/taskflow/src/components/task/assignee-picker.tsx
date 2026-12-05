@@ -99,16 +99,23 @@ function MemberResultsSkeleton() {
   );
 }
 
-function MemberResults({
+/**
+ * Board-scoped member search and multi-select list. Shared by the task
+ * assignee picker and the board filter panel so both read the same membership
+ * source instead of the workspace user directory.
+ */
+export function BoardMemberResults({
   boardId,
   members,
   currentUser,
   onToggle,
+  autoFocus = true,
 }: {
   boardId: string;
   members: Member[];
   currentUser: Member;
   onToggle: (member: Member) => void;
+  autoFocus?: boolean;
 }) {
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebouncedValue(search, 250);
@@ -140,7 +147,7 @@ function MemberResults({
             aria-hidden="true"
           />
           <Input
-            autoFocus
+            autoFocus={autoFocus}
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             placeholder="Search board members"
@@ -260,7 +267,7 @@ export function AssigneePicker({
       <PopoverContent align="start" className="w-72 gap-0 p-0">
         {open ? (
           canAssignOthers ? (
-            <MemberResults
+            <BoardMemberResults
               boardId={boardId}
               members={selected}
               currentUser={currentUser}

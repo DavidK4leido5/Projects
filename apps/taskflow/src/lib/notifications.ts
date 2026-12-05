@@ -34,18 +34,37 @@ function internalPath(value: unknown): string | undefined {
   return path;
 }
 
+/** Resources the signed-in user can currently open. */
+export interface NotificationAvailability {
+  taskIds: ReadonlySet<string>;
+  boardIds: ReadonlySet<string>;
+}
+
 /**
- * Click target for a notification row. Task notifications keep their
- * board + task link; board-only rows (invitations have a null task id) fall
- * back to the board route so they stay clickable.
+ * Click target for a notification row. The stored row wins over the worker's
+ * old payload href: a deleted task nulls task_id but leaves the URL in payload,
+ * which would otherwise deep-link into a dead task page.
+ *
+ * With availability supplied, links are only returned when the current
+ * workspace still contains the board (and task, if the row has one). A
+ * notification for a deleted task falls back to its board; one for a board the
+ * user was removed from stays in the inbox as a non-navigable row.
  */
 export function notificationHref(
   item: Pick<NotificationItem, "href" | "boardId" | "taskId">,
+  available?: NotificationAvailability,
 ): string | null {
-  if (item.href) return item.href;
-  if (!item.boardId) return null;
-  if (!item.taskId) return `/boards/${item.boardId}`;
-  return `/boards/${item.boardId}/tasks/${item.taskId}`;
+  if (available) {
+    if (!item.boardId || !available.boardIds.has(item.boardId)) return null;
+    if (item.taskId && !available.taskIds.has(item.taskId)) {
+      return `/boards/${item.boardId}`;
+    }
+    return item.taskId ? `/boards/${item.boardId}/tasks/${item.taskId}` : `/boards/${item.boardId}`;
+  }
+  if (item.boardId) {
+    return item.taskId ? `/boards/${item.boardId}/tasks/${item.taskId}` : `/boards/${item.boardId}`;
+  }
+  return item.href ?? null;
 }
 
 /** Maps a raw PostgREST row to the shape the inbox renders. */
