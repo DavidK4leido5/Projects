@@ -1,5 +1,6 @@
 import { arrayMove } from "@dnd-kit/sortable";
 import { Suspense } from "react";
+import { useLocation } from "react-router-dom";
 import { useParams, useRouter } from "@/lib/navigation";
 import { toast } from "sonner";
 import {
@@ -8,22 +9,26 @@ import {
   useDeleteChecklistItem,
   useDeleteTask,
   useReorderChecklist,
-  useSetTaskAssignees,
   useSetTaskLabels,
   useUpdateChecklistItem,
-  useUpdateTask,
   useWorkspace,
 } from "@/hooks/use-workspace";
-import { TaskAttachments } from "@/components/task/task-attachments";
+import { useTaskMutations, useTaskOverlay } from "@/hooks/use-task-mutations";
+import { ErrorBoundary } from "@/components/error-boundary";
+import {
+  TaskAttachments,
+  TaskAttachmentsBoundaryFallback,
+  TaskAttachmentsSkeleton,
+} from "@/components/task/task-attachments";
 import { TaskChecklist } from "@/components/task/task-checklist";
 import { TaskDescription } from "@/components/task/task-description";
 import { TaskHero } from "@/components/task/task-hero";
 import { TaskMetadata } from "@/components/task/task-metadata";
 import { TaskMobileBar } from "@/components/task/task-mobile-bar";
-import { TaskPageError, TaskPageSkeleton } from "@/components/task/task-page-states";
+import { TaskPageError } from "@/components/task/task-page-states";
 import { TaskTopBar } from "@/components/task/task-top-bar";
 import { getChecklistCount, getTaskProgress } from "@/lib/task-utils";
-import { useCommentsUiStore } from "@/stores/comments-ui-store";
+import { useAppStore } from "@/stores/app-store";
 import { useTaskPermissions } from "@/hooks/use-task-permissions";
 import type { Member, Priority, Task, TaskLabel, TaskStatus } from "@/types/task";
 import type { Board } from "@/types/board";
@@ -33,45 +38,43 @@ function errorMessage(error: unknown, fallback: string): string {
 }
 
 export default function TaskPage() {
-  return (
-    <Suspense fallback={<TaskPageSkeleton />}>
-      <TaskPageContent />
-    </Suspense>
-  );
-}
-
-function TaskPageContent() {
   const params = useParams<{ boardId: string; taskId: string }>();
   const boardId = params.boardId;
   const taskId = params.taskId;
+  const location = useLocation();
   const workspace = useWorkspace();
   const board = workspace.boards.find((item) => item.id === boardId);
   const task = workspace.tasks.find((item) => item.id === taskId && item.boardId === boardId);
+  const boardHref =
+    (location.state as { boardHref?: string } | null)?.boardHref ?? `/boards/${boardId}`;
 
   if (!board || !task) {
     return (
       <TaskPageError
         boardId={boardId}
         boardName={board?.name}
+        boardHref={boardHref}
         onRetry={() => window.location.reload()}
       />
     );
   }
 
-  return <TaskDetail board={board} task={task} workspace={workspace} />;
+  return <TaskDetail board={board} task={task} workspace={workspace} boardHref={boardHref} />;
 }
 
 function TaskDetail({
   board,
-  task,
+  task: serverTask,
   workspace,
+  boardHref,
 }: {
   board: Board;
   task: Task;
   workspace: ReturnType<typeof useWorkspace>;
+  boardHref: string;
 }) {
   const router = useRouter();
-  const updateTask = useUpdateTask();
+  const { moveTask, patchTask, setAssignees, toggleChecklistItem } = useTaskMutations();
   const deleteTask = useDeleteTask();
   const createTask = useCreateTask();
   const addChecklistItem = useAddChecklistItem();
@@ -79,9 +82,13 @@ function TaskDetail({
   const deleteChecklistItem = useDeleteChecklistItem();
   const reorderChecklist = useReorderChecklist();
   const setTaskLabels = useSetTaskLabels();
-  const setTaskAssignees = useSetTaskAssignees();
   const currentUser = workspace.currentUser;
-  const perms = useTaskPermissions(task, board.id);
+  const openComments = useAppStore((state) => state.openComments);
+
+  // Server row from the workspace query plus the pending patch/move/toggle /
+  // assignee overlays. Everything below renders the optimistic task.
+  const task = useTaskOverlay(serverTask, workspace.members) ?? serverTask;
+  const perms = useTaskPermissions(serverTask, board.id);
   const canEditTitle = perms.canUpdateField("title");
   const canUpdateStatus = perms.canUpdateStatus;
   const canDeleteTask = perms.canDeleteTask;
@@ -103,70 +110,48 @@ function TaskDetail({
     ? undefined
     : "Only assignees can edit developer fields.";
 
-  const taskPending = updateTask.isPending || deleteTask.isPending;
-  const actionPending = taskPending || createTask.isPending;
-  const openComments = useCommentsUiStore((state) => state.open);
+  const actionPending = deleteTask.isPending || createTask.isPending;
 
   function updateTitle(title: string) {
     if (!canEditTitle) return;
-    updateTask.mutate(
-      { id: task.id, input: { title } },
-      { onError: (error) => toast.error(errorMessage(error, "Could not save the title")) },
-    );
+    patchTask(task.id, { title }, { title });
   }
 
   function updateStatus(status: TaskStatus) {
     if (!canUpdateStatus) return;
-    updateTask.mutate(
-      { id: task.id, input: { status } },
-      { onError: (error) => toast.error(errorMessage(error, "Could not update status")) },
-    );
+    // Status changes share the serialized move queue with board drag/drop.
+    moveTask(task.id, status);
   }
 
   function updatePriority(priority: Priority) {
     if (!canEditPriority) return;
-    updateTask.mutate(
-      { id: task.id, input: { priority } },
-      { onError: (error) => toast.error(errorMessage(error, "Could not update priority")) },
-    );
+    patchTask(task.id, { priority }, { priority });
   }
 
   function updateDueDate(dueDate?: string) {
     if (!canEditDueDate) return;
-    updateTask.mutate(
-      {
-        id: task.id,
-        input: { dueAt: dueDate ? dueDate + "T12:00:00.000Z" : null },
-      },
-      { onError: (error) => toast.error(errorMessage(error, "Could not update the due date")) },
+    patchTask(
+      task.id,
+      { dueDate: dueDate ? dueDate.slice(0, 10) : null },
+      { dueAt: dueDate ?? null },
     );
   }
 
   function updateDescription(description: string) {
     if (!canEditDescription) return;
-    updateTask.mutate(
-      { id: task.id, input: { description } },
-      { onError: (error) => toast.error(errorMessage(error, "Could not save the description")) },
-    );
+    patchTask(task.id, { description }, { description });
   }
 
   function updatePullRequestUrl(pullRequestUrl: string) {
     if (!canEditDeveloperFields) return;
-    updateTask.mutate(
-      { id: task.id, input: { pullRequestUrl: pullRequestUrl.trim() || null } },
-      {
-        onError: (error) => toast.error(errorMessage(error, "Could not save the pull request URL")),
-      },
-    );
+    const next = pullRequestUrl.trim() || null;
+    patchTask(task.id, { pullRequestUrl: next }, { pullRequestUrl: next });
   }
 
   function updateAssignees(assignees: Member[]) {
     const nextIds = assignees.map((member) => member.id);
     if (!canSetAssignees(nextIds)) return;
-    setTaskAssignees.mutate(
-      { taskId: task.id, userIds: assignees.map((member) => member.id) },
-      { onError: (error) => toast.error(errorMessage(error, "Could not update assignees")) },
-    );
+    setAssignees(task.id, nextIds);
   }
 
   function toggleLabel(label: TaskLabel) {
@@ -181,22 +166,14 @@ function TaskDetail({
     );
   }
 
-  function toggleChecklistItem(itemId: string, completed: boolean) {
+  async function toggleChecklistItemById(itemId: string, completed: boolean) {
     if (!canManageChecklist) return;
     const completesAll =
       completed &&
       task.checklist.length > 0 &&
       task.checklist.every((item) => item.id === itemId || item.completed);
-
-    updateChecklistItem.mutate(
-      { id: itemId, input: { completed } },
-      {
-        onSuccess: () => {
-          if (completesAll) toast.success("Task complete 🎉", { position: "top-center" });
-        },
-        onError: (error) => toast.error(errorMessage(error, "Could not update the checklist")),
-      },
-    );
+    const confirmed = await toggleChecklistItem(task.id, itemId, completed);
+    if (confirmed && completesAll) toast.success("Task complete 🎉", { position: "top-center" });
   }
 
   function addChecklistItems(labels: string[]) {
@@ -296,7 +273,7 @@ function TaskDetail({
     deleteTask.mutate(task.id, {
       onSuccess: () => {
         toast.success("Task deleted");
-        router.push(`/boards/${board.id}`);
+        router.push(boardHref);
       },
       onError: (error) => toast.error(errorMessage(error, "Could not delete the task")),
     });
@@ -312,11 +289,32 @@ function TaskDetail({
   const progress = getTaskProgress(task.checklist);
   const { completed, total } = getChecklistCount(task);
 
+  const metadataProps = {
+    task,
+    board,
+    labels: workspace.labels,
+    currentUser,
+    boardHref,
+    canAssign,
+    canAssignOthers,
+    canEditPriority,
+    canEditDueDate,
+    canEditLabels: canManageLabels,
+    canEditDeveloperFields,
+    developerFieldsDisabledReason,
+    onPullRequestUrlChange: updatePullRequestUrl,
+    onAssigneesChange: updateAssignees,
+    onPriorityChange: updatePriority,
+    onDueDateChange: updateDueDate,
+    onToggleLabel: toggleLabel,
+  };
+
   return (
     <div className="flex min-h-full flex-col pt-[calc(3rem+env(safe-area-inset-top))] lg:pt-0">
       <TaskTopBar
         board={board}
         task={task}
+        boardHref={boardHref}
         previousTask={previousTask}
         nextTask={nextTask}
         onStatusChange={updateStatus}
@@ -342,7 +340,6 @@ function TaskDetail({
             onStatusChange={updateStatus}
             canEditTitle={canEditTitle}
             canChangeStatus={canUpdateStatus}
-            pending={updateTask.isPending}
           />
 
           <div className="mt-5 grid grid-cols-1 gap-6 lg:mt-6 lg:grid-cols-[minmax(0,1fr)_280px] lg:items-start">
@@ -352,7 +349,7 @@ function TaskDetail({
                 isDeveloper={isDeveloperTask}
                 canEditDeveloperFields={canEditDeveloperFields}
                 developerFieldsDisabledReason={developerFieldsDisabledReason}
-                onToggle={toggleChecklistItem}
+                onToggle={toggleChecklistItemById}
                 onAdd={addChecklistItems}
                 onEdit={updateChecklistItemLabel}
                 onDelete={deleteChecklistItemById}
@@ -364,25 +361,7 @@ function TaskDetail({
             </div>
 
             <div className="lg:hidden">
-              <TaskMetadata
-                variant="accordion"
-                task={task}
-                board={board}
-                labels={workspace.labels}
-                currentUser={currentUser}
-                canAssign={canAssign}
-                canAssignOthers={canAssignOthers}
-                canEditPriority={canEditPriority}
-                canEditDueDate={canEditDueDate}
-                canEditLabels={canManageLabels}
-                canEditDeveloperFields={canEditDeveloperFields}
-                developerFieldsDisabledReason={developerFieldsDisabledReason}
-                onPullRequestUrlChange={updatePullRequestUrl}
-                onAssigneesChange={updateAssignees}
-                onPriorityChange={updatePriority}
-                onDueDateChange={updateDueDate}
-                onToggleLabel={toggleLabel}
-              />
+              <TaskMetadata {...metadataProps} variant="accordion" />
             </div>
 
             <div className="min-w-0 space-y-5 lg:col-start-1 lg:row-start-2 lg:space-y-6">
@@ -391,32 +370,18 @@ function TaskDetail({
                 onSave={updateDescription}
                 canEdit={canEditDescription}
               />
-              <TaskAttachments task={task} boardId={board.id} canEdit={canManageAttachments} />
+              <ErrorBoundary fallback={<TaskAttachmentsBoundaryFallback />}>
+                <Suspense fallback={<TaskAttachmentsSkeleton />}>
+                  <TaskAttachments task={task} boardId={board.id} canEdit={canManageAttachments} />
+                </Suspense>
+              </ErrorBoundary>
             </div>
 
             <aside
               className="hidden lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:block"
               aria-label="Task details sidebar"
             >
-              <TaskMetadata
-                variant="sidebar"
-                task={task}
-                board={board}
-                labels={workspace.labels}
-                currentUser={currentUser}
-                canAssign={canAssign}
-                canAssignOthers={canAssignOthers}
-                canEditPriority={canEditPriority}
-                canEditDueDate={canEditDueDate}
-                canEditLabels={canManageLabels}
-                canEditDeveloperFields={canEditDeveloperFields}
-                developerFieldsDisabledReason={developerFieldsDisabledReason}
-                onPullRequestUrlChange={updatePullRequestUrl}
-                onAssigneesChange={updateAssignees}
-                onPriorityChange={updatePriority}
-                onDueDateChange={updateDueDate}
-                onToggleLabel={toggleLabel}
-              />
+              <TaskMetadata {...metadataProps} variant="sidebar" />
             </aside>
           </div>
         </div>

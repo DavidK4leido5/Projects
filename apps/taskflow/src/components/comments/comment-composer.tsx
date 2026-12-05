@@ -4,7 +4,8 @@ import type { Editor } from "@tiptap/core";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { useCommentsUiStore } from "@/stores/comments-ui-store";
+import { selectDraftsForUser, useAppStore } from "@/stores/app-store";
+import { useSessionStore } from "@/stores/session-store";
 import { mentionIdsFromHtml, plainTextFromHtml } from "@/lib/collab-utils";
 import type { CreateCommentInput, TaskComment, UpdateCommentInput } from "@/types/collab";
 import type { Member } from "@/types/task";
@@ -39,11 +40,13 @@ export function CommentComposer({
   onCancelEdit,
   onTyping,
 }: CommentComposerProps) {
-  const draft = useCommentsUiStore((state) => state.draftByTask[taskId] ?? "");
-  const setDraft = useCommentsUiStore((state) => state.setDraft);
-  const clearDraft = useCommentsUiStore((state) => state.clearDraft);
-  const replyTo = useCommentsUiStore((state) => state.replyTo);
-  const clearReply = useCommentsUiStore((state) => state.clearReply);
+  const userId = useSessionStore((state) => state.userId);
+  const drafts = useAppStore(selectDraftsForUser(userId));
+  const draft = drafts[taskId] ?? "";
+  const setDraft = useAppStore((state) => state.setDraft);
+  const clearDraft = useAppStore((state) => state.clearDraft);
+  const replyTo = useAppStore((state) => state.comments.replyTo);
+  const clearReply = useAppStore((state) => state.clearReply);
 
   const initialContent = useMemo(
     () => initialDraftContent(editing, draft),
@@ -73,7 +76,7 @@ export function CommentComposer({
     onTyping?.();
     setHtml(nextHtml);
     setPlainText(nextText);
-    if (!editing) setDraft(taskId, nextHtml);
+    if (!editing) setDraft(userId ?? "", taskId, nextHtml);
   }
 
   function insertAtCursor(value: string) {
@@ -85,7 +88,7 @@ export function CommentComposer({
     if (editing) {
       const ok = await onUpdate({ bodyHtml: html, plainText });
       if (ok) {
-        clearDraft(taskId);
+        clearDraft(userId ?? "", taskId);
         setResetKey((value) => value + 1);
         setAttachments([]);
       }
@@ -105,7 +108,7 @@ export function CommentComposer({
 
     const ok = await onCreate(input);
     if (ok) {
-      clearDraft(taskId);
+      clearDraft(userId ?? "", taskId);
       clearReply();
       setAttachments([]);
       setTitle("");

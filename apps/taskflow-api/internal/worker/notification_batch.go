@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/davidk4leido5/taskflow-api/internal/notification"
+	"github.com/davidk4leido5/taskflow-api/internal/store"
 )
 
 const (
@@ -38,6 +39,14 @@ func (w *Worker) notificationBatchLoop(ctx context.Context) {
 	}
 }
 
+// emptyNotificationBatch reports whether a flush consumed events but produced
+// no notification or email. The caller logs it as a warning with the task and
+// board scope instead of dropping the batch silently.
+func emptyNotificationBatch(result store.NotificationFlushResult) bool {
+	return !result.Discarded && result.Events > 0 &&
+		result.Notifications == 0 && result.Emails == 0
+}
+
 func (w *Worker) flushNotificationBatches(ctx context.Context) {
 	options := notification.Options{
 		QuietWindow: w.config.NotificationBatchWindow,
@@ -64,6 +73,18 @@ func (w *Worker) flushNotificationBatches(ctx context.Context) {
 		}
 		if result.Discarded {
 			w.logger.Info("notification batch discarded", "taskId", result.TaskID, "events", result.Events)
+			continue
+		}
+		if emptyNotificationBatch(result) {
+			// The events were consumed with nobody to notify. Keep the warning
+			// explicit with the board scope so a missing recipient rule or an
+			// inactive-only board is visible instead of silently swallowed.
+			w.logger.Warn("notification batch had no recipients",
+				"taskId", result.TaskID,
+				"boardId", result.BoardID,
+				"events", result.Events,
+				"recipients", result.Recipients,
+			)
 			continue
 		}
 		if result.Notifications == 0 && result.Emails == 0 {

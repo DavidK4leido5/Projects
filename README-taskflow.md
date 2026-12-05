@@ -156,6 +156,27 @@ within the next hour and not already reminded. Changing a task's due date
 clears `reminder_sent_at` so it can be reminded again. Due reminders use the
 legacy queue path; task activity uses the batch pipeline above.
 
+## Board invitations
+
+Adding a member to a board notifies them immediately instead of waiting for
+the 30s task batch:
+
+```text
+POST /api/boards/:id/members   or   PUT /api/users/:id/boards
+  -> transaction: insert new board_members rows (ON CONFLICT DO NOTHING)
+  -> same transaction: one direct notification row per newly added board
+     (task_id null, board_id set, kind board.member_added,
+      kinds {board, assigned}, payload.href /boards/:id)
+  -> same transaction: one email_queue job per new board (task id absent)
+  -> commit
+```
+
+Only genuinely new memberships notify. A repeated add, a self-add, an inactive
+or non-workspace user, and personal boards produce no invitation. The email
+subject is `You were added to <Board>` and the body links
+`APP_URL/boards/<id>`; it uses the same `notification.batch` envelope and
+`email_log` idempotency as task batches.
+
 ## Notifications and inbox
 
 Recipients are resolved when the batch flushes, from current board data:
@@ -167,11 +188,16 @@ Recipients are resolved when the batch flushes, from current board data:
   notifications,
 - board project managers get task activity for their boards, never comments,
 - the actor is never notified of their own actions, and inactive users,
-  removed board members, and removed assignees are skipped.
+  removed board members, and removed assignees are skipped. Assignee changes
+  fold per user so the latest assignment in a batch wins: removed then re-added
+  still notifies, removed last does not.
 
 The inbox is a pure Supabase PostgREST + Realtime surface: RLS allows users to
 select and mark their own rows read, and a column grant allows updating only
 `read_at`. The Go API never lists notifications for the browser.
+
+Board invitations are direct writes, not batches, so they do not wait for the
+quiet window below.
 
 Batch-related API environment variables:
 

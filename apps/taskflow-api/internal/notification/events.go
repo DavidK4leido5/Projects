@@ -186,24 +186,37 @@ func Excerpt(text string, limit int) string {
 	return strings.TrimSpace(string(runes[:limit-3])) + "..."
 }
 
-// EmailBody renders the plain body for a batched notification email: intro,
-// bullets, then the task link.
+// EmailBody renders the plain body for a notification.batch email: intro,
+// bullets, then the link. A board invitation has no task id, so it links the
+// board instead of a task.
 func EmailBody(job EmailJob, appURL string) string {
 	var builder strings.Builder
-	builder.WriteString("Updates on ")
-	builder.WriteString(job.TaskTitle)
-	builder.WriteString(":\n\n")
+	if job.TaskID == "" {
+		builder.WriteString(job.Subject)
+		builder.WriteString(":\n\n")
+	} else {
+		builder.WriteString("Updates on ")
+		builder.WriteString(job.TaskTitle)
+		builder.WriteString(":\n\n")
+	}
 	for _, line := range job.Lines {
 		builder.WriteString("- ")
 		builder.WriteString(line)
 		builder.WriteString("\n")
 	}
-	builder.WriteString("\nView task: ")
+	builder.WriteString("\nView ")
+	if job.TaskID == "" {
+		builder.WriteString("board: ")
+	} else {
+		builder.WriteString("task: ")
+	}
 	builder.WriteString(strings.TrimRight(appURL, "/"))
 	builder.WriteString("/boards/")
 	builder.WriteString(job.BoardID)
-	builder.WriteString("/tasks/")
-	builder.WriteString(job.TaskID)
+	if job.TaskID != "" {
+		builder.WriteString("/tasks/")
+		builder.WriteString(job.TaskID)
+	}
 	builder.WriteString("\n")
 	return builder.String()
 }

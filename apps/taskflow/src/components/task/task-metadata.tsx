@@ -1,9 +1,9 @@
 import { CalendarDays, Check, Flag, Siren, X } from "lucide-react";
 import { Link } from "@/components/shared/app-link";
-import { useId, useState, type ReactNode } from "react";
+import { lazy, Suspense, useId, useState, type ReactNode } from "react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Calendar } from "@/components/ui/calendar";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Select,
   SelectContent,
@@ -26,11 +26,19 @@ import { cn } from "@/lib/utils";
 import { PRIORITIES, type Member, type Priority, type Task, type TaskLabel } from "@/types/task";
 import type { Board } from "@/types/board";
 
+// The date picker (react-day-picker) is only needed once the due-date popover
+// opens, so keep it out of the task route's initial chunk.
+const LazyCalendar = lazy(() =>
+  import("@/components/ui/calendar").then((module) => ({ default: module.Calendar })),
+);
+
 interface TaskMetadataProps {
   task: Task;
   board: Board;
   labels: TaskLabel[];
   currentUser: Member;
+  /** Board URL with filters, so the board link restores the filtered view. */
+  boardHref?: string;
   /** Whether the assignee picker is interactive at all. */
   canAssign: boolean;
   canAssignOthers: boolean;
@@ -165,18 +173,33 @@ function DueDateField({
         </span>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-auto p-0">
-        <Calendar
-          mode="single"
-          selected={selected}
-          defaultMonth={selected}
-          autoFocus
-          onSelect={(date) => {
-            if (!date) return;
-            const atNoon = new Date(date.getFullYear(), date.getMonth(), date.getDate(), 12, 0, 0);
-            onDueDateChange(atNoon.toISOString());
-            setOpen(false);
-          }}
-        />
+        <Suspense
+          fallback={
+            <div className="w-[280px] p-2" aria-busy="true" aria-label="Loading calendar">
+              <Skeleton className="h-[252px] w-full rounded-md" />
+            </div>
+          }
+        >
+          <LazyCalendar
+            mode="single"
+            selected={selected}
+            defaultMonth={selected}
+            autoFocus
+            onSelect={(date) => {
+              if (!date) return;
+              const atNoon = new Date(
+                date.getFullYear(),
+                date.getMonth(),
+                date.getDate(),
+                12,
+                0,
+                0,
+              );
+              onDueDateChange(atNoon.toISOString());
+              setOpen(false);
+            }}
+          />
+        </Suspense>
         {dueDate ? (
           <div className="border-t border-border/60 p-1.5">
             <Button
@@ -275,14 +298,17 @@ function LabelsField({
   );
 }
 
-function BoardLink({ board }: { board: Board }) {
+function BoardLink({ board, boardHref }: { board: Board; boardHref?: string }) {
   return (
     <Link
-      href={`/boards/${board.id}`}
+      href={boardHref ?? `/boards/${board.id}`}
       className="inline-flex h-7 max-w-full items-center gap-1.5 rounded-md px-1 text-[12px] transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
     >
       <span
-        className={cn("size-2 shrink-0 rounded-full", tintStyles[board.tint].dot)}
+        className={cn(
+          "size-2 shrink-0 rounded-full",
+          (tintStyles[board.tint] ?? tintStyles.violet).dot,
+        )}
         aria-hidden="true"
       />
       <span className="truncate">{board.name}</span>
@@ -416,7 +442,7 @@ function DetailsFields(props: TaskMetadataProps) {
         </span>
       </MetadataRow>
       <MetadataRow label="Board">
-        <BoardLink board={props.board} />
+        <BoardLink board={props.board} boardHref={props.boardHref} />
       </MetadataRow>
     </>
   );
@@ -517,7 +543,7 @@ export function TaskMetadata(props: TaskMetadataProps) {
             <p className="px-1 text-[12px] text-muted-foreground">
               Created {formatFullDate(props.task.createdAt)}
             </p>
-            <BoardLink board={props.board} />
+            <BoardLink board={props.board} boardHref={props.boardHref} />
           </div>
         </AccordionRow>
       </Accordion>

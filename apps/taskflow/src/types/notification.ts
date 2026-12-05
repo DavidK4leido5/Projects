@@ -9,6 +9,8 @@ export interface NotificationPayload {
   actorAvatarUrl?: string;
   lines?: string[];
   eventCount?: number;
+  /** In-app destination supplied by the worker; board invitations use the board route. */
+  href?: string;
 }
 
 /** Raw `taskflow.notifications` row as exposed by PostgREST. */
@@ -35,6 +37,8 @@ export interface NotificationItem {
   userId: string;
   taskId?: string;
   boardId?: string;
+  /** Resolved in-app destination; board-only notifications link to their board. */
+  href?: string;
   actorId?: string;
   actorName: string;
   actorAvatarUrl?: string;

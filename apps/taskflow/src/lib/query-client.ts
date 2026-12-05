@@ -2,11 +2,35 @@ import { MutationCache, QueryCache, QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ApiError } from "./api";
 
+/**
+ * Retry policy: client errors are final, transport/5xx errors get exactly one
+ * retry. 401 is handled as an auth event, not retried.
+ */
+export function shouldRetryQuery(failureCount: number, error: unknown): boolean {
+  if (failureCount >= 1) return false;
+  const status = error instanceof ApiError ? error.status : 0;
+  if (status >= 400 && status < 500) return false;
+  return true;
+}
+
 let lastNotice = "";
 let lastNoticeAt = 0;
+const NOTICE_DEDUPE_MS = 1500;
 
-function notifyAccessError(error: unknown) {
+function notifyAccessError(error: unknown): void {
   if (!(error instanceof ApiError)) return;
+
+  if (error.status === 401) {
+    // Auth ownership lives in the session store. The lazy import keeps the
+    // query layer free of a Supabase/React cycle.
+    void import("@/stores/session-store")
+      .then(({ handleUnauthorized }) => handleUnauthorized())
+      .catch(() => {});
+    return;
+  }
+
+  // Never invalidate from an error handler: a repeating 403 used to trigger a
+  // refetch loop. Just surface the failure once.
   if (error.status !== 403 && error.status !== 404) return;
 
   const message =
@@ -14,12 +38,10 @@ function notifyAccessError(error: unknown) {
       ? "You don't have permission to do that."
       : "That item is no longer available.";
   const now = Date.now();
-  if (message === lastNotice && now - lastNoticeAt < 1500) return;
+  if (message === lastNotice && now - lastNoticeAt < NOTICE_DEDUPE_MS) return;
   lastNotice = message;
   lastNoticeAt = now;
   toast.error(message);
-
-  void queryClient.invalidateQueries({ queryKey: ["workspace"] });
 }
 
 export const queryClient = new QueryClient({
@@ -29,9 +51,9 @@ export const queryClient = new QueryClient({
     queries: {
       staleTime: 30_000,
       gcTime: 5 * 60_000,
-      retry: 1,
+      retry: shouldRetryQuery,
       refetchOnWindowFocus: false,
-      throwOnError: true,
+      throwOnError: false,
     },
     mutations: {
       retry: 0,

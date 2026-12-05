@@ -1,4 +1,6 @@
 import { useState, type FormEvent } from "react";
+import { useAdminUsersParams } from "@/lib/board-view-params";
+import { useSearchDraft } from "@/components/boards/use-search-draft";
 import { Plus, Search, ShieldCheck, Users } from "lucide-react";
 import { toast } from "sonner";
 import { ApiError } from "@/lib/api";
@@ -33,15 +35,12 @@ import {
   useUpdateUserBoards,
   useUsers,
 } from "@/hooks/use-users";
-import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useWorkspace } from "@/hooks/use-workspace";
 import { getAvatarGradient, getInitials } from "@/lib/task-utils";
 import type { Role } from "@/permissions/policy";
 import type { AdminUser } from "@/types/collab";
 
-type RoleFilter = "all" | Role;
-type StatusFilter = "all" | "active" | "inactive";
 const USERS_PAGE_SIZE = 10;
 
 const ROLE_OPTIONS: Array<{ value: Role; label: string }> = [
@@ -284,28 +283,33 @@ function AssignBoardsDialog({ user, onOpenChange }: AssignBoardsDialogProps) {
 export default function AdminUsersPage() {
   const { currentUser } = useWorkspace();
   const { isAdmin } = usePermissions();
-  const [search, setSearch] = useState("");
-  const [roleFilter, setRoleFilter] = useState<RoleFilter>("all");
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
-  const [page, setPage] = useState(1);
+  const { params, setParams } = useAdminUsersParams();
+  const searchDraft = useSearchDraft(
+    params.search,
+    (value) => setParams({ search: value, page: 1 }),
+    250,
+  );
   const [createOpen, setCreateOpen] = useState(false);
   const [assignUser, setAssignUser] = useState<AdminUser | null>(null);
-  const debouncedSearch = useDebouncedValue(search, 300);
+  const page = params.page;
+  const roleFilter = params.role;
+  const statusFilter = params.status;
+  const pageSize = params.pageSize || USERS_PAGE_SIZE;
   const usersQuery = useUsers({
-    search: debouncedSearch,
+    search: params.search,
     role: roleFilter,
     status: statusFilter,
     page,
-    pageSize: USERS_PAGE_SIZE,
+    pageSize,
   });
   const updateUser = useUpdateUser();
   const deleteUser = useDeleteUser();
   const users = usersQuery.data?.users ?? [];
   const total = usersQuery.data?.total ?? 0;
-  const totalPages = Math.max(1, Math.ceil(total / USERS_PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
   function keepPageInRange() {
-    if (users.length === 1 && page > 1) setPage(page - 1);
+    if (users.length === 1 && page > 1) setParams({ page: page - 1 });
   }
 
   if (!isAdmin) {
@@ -393,10 +397,9 @@ export default function AdminUsersPage() {
               aria-hidden="true"
             />
             <Input
-              value={search}
+              value={searchDraft.value}
               onChange={(event) => {
-                setSearch(event.target.value);
-                setPage(1);
+                searchDraft.setValue(event.target.value);
               }}
               placeholder="Search name or email"
               aria-label="Search users"
@@ -406,13 +409,12 @@ export default function AdminUsersPage() {
           <Select
             value={roleFilter}
             onValueChange={(value) => {
-              setRoleFilter(value as RoleFilter);
-              setPage(1);
+              setParams({ role: value as (typeof params)["role"], page: 1 });
             }}
           >
             <SelectTrigger size="sm" aria-label="Filter by role" className="min-w-[150px]">
               <SelectValue>
-                {(value: RoleFilter) => (value === "all" ? "All roles" : roleLabel(value))}
+                {(value: string) => (value === "all" ? "All roles" : roleLabel(value as Role))}
               </SelectValue>
             </SelectTrigger>
             <SelectContent>
@@ -427,13 +429,12 @@ export default function AdminUsersPage() {
           <Select
             value={statusFilter}
             onValueChange={(value) => {
-              setStatusFilter(value as StatusFilter);
-              setPage(1);
+              setParams({ status: value as (typeof params)["status"], page: 1 });
             }}
           >
             <SelectTrigger size="sm" aria-label="Filter by status" className="min-w-[130px]">
               <SelectValue>
-                {(value: StatusFilter) =>
+                {(value: string) =>
                   value === "all" ? "All statuses" : value === "active" ? "Active" : "Inactive"
                 }
               </SelectValue>
@@ -466,12 +467,12 @@ export default function AdminUsersPage() {
           <EmptyState
             icon={ShieldCheck}
             title={
-              total === 0 && !debouncedSearch && roleFilter === "all" && statusFilter === "all"
+              total === 0 && !params.search && roleFilter === "all" && statusFilter === "all"
                 ? "No users yet"
                 : "No users match"
             }
             description={
-              total === 0 && !debouncedSearch && roleFilter === "all" && statusFilter === "all"
+              total === 0 && !params.search && roleFilter === "all" && statusFilter === "all"
                 ? "Create the first workspace user to get started."
                 : "Try a different search or filter."
             }
@@ -616,7 +617,7 @@ export default function AdminUsersPage() {
                 variant="outline"
                 className="h-7 px-2 text-[11px]"
                 disabled={page <= 1 || usersQuery.isFetching}
-                onClick={() => setPage((current) => Math.max(1, current - 1))}
+                onClick={() => setParams({ page: Math.max(1, page - 1) })}
               >
                 Previous
               </Button>
@@ -626,7 +627,7 @@ export default function AdminUsersPage() {
                 variant="outline"
                 className="h-7 px-2 text-[11px]"
                 disabled={page >= totalPages || usersQuery.isFetching}
-                onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
+                onClick={() => setParams({ page: Math.min(totalPages, page + 1) })}
               >
                 Next
               </Button>

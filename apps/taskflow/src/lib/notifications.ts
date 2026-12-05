@@ -26,6 +26,28 @@ function errorMessage(error: { message?: string } | null, fallback: string): str
   return error?.message?.trim() || fallback;
 }
 
+/** Worker-supplied links are only trusted when they stay inside the app. */
+function internalPath(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const path = value.trim();
+  if (!path.startsWith("/") || path.startsWith("//")) return undefined;
+  return path;
+}
+
+/**
+ * Click target for a notification row. Task notifications keep their
+ * board + task link; board-only rows (invitations have a null task id) fall
+ * back to the board route so they stay clickable.
+ */
+export function notificationHref(
+  item: Pick<NotificationItem, "href" | "boardId" | "taskId">,
+): string | null {
+  if (item.href) return item.href;
+  if (!item.boardId) return null;
+  if (!item.taskId) return `/boards/${item.boardId}`;
+  return `/boards/${item.boardId}/tasks/${item.taskId}`;
+}
+
 /** Maps a raw PostgREST row to the shape the inbox renders. */
 export function mapNotification(row: NotificationRow): NotificationItem {
   const payload: NotificationPayload = row.payload ?? {};
@@ -39,6 +61,7 @@ export function mapNotification(row: NotificationRow): NotificationItem {
     userId: row.user_id,
     taskId: row.task_id ?? undefined,
     boardId: row.board_id ?? undefined,
+    href: internalPath(payload.href),
     actorId: row.actor_id ?? undefined,
     actorName: payload.actorName?.trim() || "Taskflow",
     actorAvatarUrl: payload.actorAvatarUrl || undefined,
@@ -65,6 +88,8 @@ export async function fetchNotificationsPage(
   let query = notificationsTable().select("*").eq("user_id", userId);
 
   if (filter === "unread") query = query.is("read_at", null);
+  // Board invitations carry kinds {board, assigned} with a null task id, so the
+  // same contains filter includes them alongside task assignments.
   else if (filter === "assigned") query = query.contains("kinds", ["assigned"]);
   else if (filter === "mentions") query = query.contains("kinds", ["mention"]);
   else if (filter === "comments") query = query.contains("kinds", ["comment"]);

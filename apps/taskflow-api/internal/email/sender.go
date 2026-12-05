@@ -298,13 +298,19 @@ func isPermanentStatus(status int) bool {
 
 func renderHTML(message Message) string {
 	body := strings.ReplaceAll(html.EscapeString(message.Body), "\n", "<br>\n")
+	// Board invitations have no task, so omit the task footer rather than
+	// render an empty label.
+	footer := ""
+	if task := strings.TrimSpace(message.Task); task != "" {
+		footer = `
+    <p style="margin:24px 0 0;padding-top:16px;border-top:1px solid #e5e9e4;font-size:13px;color:#64706c">Task: ` + html.EscapeString(task) + `</p>`
+	}
 	return `<!doctype html>
 <html><body style="margin:0;background:#f4f1ea;font-family:Arial,sans-serif;color:#17211f">
   <div style="max-width:560px;margin:32px auto;background:#fff;border:1px solid #d8ded8;border-radius:16px;padding:32px">
     <p style="margin:0 0 8px;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#0f766e">Taskflow</p>
     <h1 style="margin:0 0 16px;font-size:24px">` + html.EscapeString(message.Subject) + `</h1>
-    <p style="margin:0 0 12px;font-size:16px;line-height:1.6">` + body + `</p>
-    <p style="margin:24px 0 0;padding-top:16px;border-top:1px solid #e5e9e4;font-size:13px;color:#64706c">Task: ` + html.EscapeString(message.Task) + `</p>
+    <p style="margin:0 0 12px;font-size:16px;line-height:1.6">` + body + `</p>` + footer + `
   </div>
 </body></html>`
 }

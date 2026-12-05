@@ -1,4 +1,6 @@
-import { Suspense, useEffect } from "react";
+import { Suspense, useEffect, useRef } from "react";
+import { MessageSquareWarning } from "lucide-react";
+import { ErrorBoundary } from "@/components/error-boundary";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Sheet,
@@ -8,9 +10,10 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { usePermissions } from "@/hooks/use-permissions";
+import { usePathname } from "@/lib/navigation";
 import { useWorkspace } from "@/hooks/use-workspace";
 import { ACTIONS } from "@/permissions/policy";
-import { useCommentsUiStore } from "@/stores/comments-ui-store";
+import { useAppStore } from "@/stores/app-store";
 import "./comments.css";
 import { CommentsPanel } from "./comments-panel";
 
@@ -45,12 +48,40 @@ function CommentsPanelSkeleton() {
   );
 }
 
+/** Local fallback: a failed thread never takes the board down with it. */
+function CommentsBoundaryFallback() {
+  return (
+    <div
+      role="alert"
+      className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center"
+    >
+      <span className="flex size-9 items-center justify-center rounded-full bg-muted text-muted-foreground">
+        <MessageSquareWarning className="size-4" aria-hidden="true" />
+      </span>
+      <p className="text-[12px] font-medium">Could not load comments.</p>
+      <p className="text-[11px] text-muted-foreground">
+        Close this panel and try again. Your task is unchanged.
+      </p>
+    </div>
+  );
+}
+
 export function CommentsDrawer() {
-  const openTaskId = useCommentsUiStore((state) => state.openTaskId);
-  const close = useCommentsUiStore((state) => state.close);
-  const setSearch = useCommentsUiStore((state) => state.setSearch);
-  const clearReply = useCommentsUiStore((state) => state.clearReply);
-  const setNewMessagesCount = useCommentsUiStore((state) => state.setNewMessagesCount);
+  const openTaskId = useAppStore((state) => state.comments.openTaskId);
+  const close = useAppStore((state) => state.closeComments);
+  const setSearch = useAppStore((state) => state.setCommentSearch);
+  const clearReply = useAppStore((state) => state.clearReply);
+  const setNewMessagesCount = useAppStore((state) => state.setNewMessagesCount);
+  const pathname = usePathname();
+  const previousPathname = useRef(pathname);
+
+  // The drawer is scoped to the task the user opened it from; navigating away
+  // closes it so the next route never inherits a stale thread.
+  useEffect(() => {
+    if (previousPathname.current === pathname) return;
+    previousPathname.current = pathname;
+    close();
+  }, [close, pathname]);
 
   useEffect(() => {
     if (!openTaskId) return;
@@ -82,9 +113,11 @@ export function CommentsDrawer() {
           <SheetTitle>Comments</SheetTitle>
           <SheetDescription>Comments and activity for {task.title}</SheetDescription>
         </SheetHeader>
-        <Suspense fallback={<CommentsPanelSkeleton />}>
-          <CommentsPanel key={task.id} task={task} />
-        </Suspense>
+        <ErrorBoundary fallback={<CommentsBoundaryFallback />}>
+          <Suspense fallback={<CommentsPanelSkeleton />}>
+            <CommentsPanel key={task.id} task={task} />
+          </Suspense>
+        </ErrorBoundary>
       </SheetContent>
     </Sheet>
   );

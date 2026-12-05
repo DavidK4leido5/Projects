@@ -21,6 +21,7 @@ const maxPendingNotificationAggregates = 200
 // NotificationFlushResult is the compact log record for one flushed task batch.
 type NotificationFlushResult struct {
 	TaskID        string
+	BoardID       string
 	Events        int
 	Recipients    int
 	Notifications int
@@ -169,6 +170,7 @@ func (s *Store) FlushNotificationBatch(
 	if err != nil {
 		return result, err
 	}
+	result.BoardID = task.BoardID
 	// Personal boards have exactly one member, the owner, and the owner is the
 	// only actor allowed to change them. There is nobody else to notify, so the
 	// batch is closed out without writing notification or email rows.
@@ -463,6 +465,78 @@ func notificationPeopleNames(directory notification.Directory) (map[string]strin
 		avatars[person.UserID] = person.AvatarURL
 	}
 	return names, avatars
+}
+
+// notifyBoardMemberAdded writes the direct board-invitation notification and
+// its email job inside the caller's transaction. It runs only for a genuinely
+// new board membership and skips the same cases the batch flush skips: a
+// self-add, an inactive or non-workspace user, and personal boards. The
+// notification is created immediately rather than through notification_events
+// because task_id is null and there is no task to batch on.
+func (s *Store) notifyBoardMemberAdded(ctx context.Context, tx pgx.Tx, boardID, userID, actorID string) error {
+	if boardID == "" || userID == "" || actorID == "" || userID == actorID {
+		return nil
+	}
+	var (
+		boardName, boardKind    string
+		workspaceMember, active bool
+		toEmail, actorName      string
+		actorAvatarURL          string
+	)
+	err := tx.QueryRow(ctx, `
+		select b.name, b.kind,
+			(wm.user_id is not null), coalesce(wm.is_active, false),
+			coalesce(p.email, ''),
+			coalesce(ap.name, ''), coalesce(ap.avatar_url, '')
+		from taskflow.boards b
+		left join taskflow.workspace_members wm on wm.user_id = $2
+		left join taskflow.profiles p on p.user_id = $2
+		left join taskflow.profiles ap on ap.user_id = $3
+		where b.id = $1
+	`, boardID, userID, actorID).Scan(
+		&boardName, &boardKind, &workspaceMember, &active, &toEmail, &actorName, &actorAvatarURL,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("load board invitation context: %w", err)
+	}
+	if !workspaceMember || !active || boardKind == permissions.BoardKindPersonal {
+		return nil
+	}
+
+	invite := notification.ComposeBoardInvite(boardName, actorName)
+	payload, err := json.Marshal(invite.Payload(boardID, actorAvatarURL))
+	if err != nil {
+		return err
+	}
+	var batchID string
+	if err := tx.QueryRow(ctx, `
+		insert into taskflow.notifications
+			(user_id, task_id, event_id, kind, title, body, batch_id, board_id, actor_id, kinds, payload)
+		values ($1, null, null, $2, $3, $4, gen_random_uuid(), $5, $6, $7::text[], $8::jsonb)
+		returning batch_id::text
+	`, userID, notification.KindBoardMemberAdded, invite.BoardName, invite.Body,
+		boardID, actorID, notification.BoardInviteKinds(), string(payload)).Scan(&batchID); err != nil {
+		return fmt.Errorf("create board invitation notification: %w", err)
+	}
+
+	toEmail = strings.TrimSpace(toEmail)
+	if toEmail == "" {
+		return nil
+	}
+	job := notification.EmailJob{
+		Kind:       notification.KindNotificationBatch,
+		BatchID:    batchID,
+		UserID:     userID,
+		To:         toEmail,
+		Subject:    invite.Subject,
+		BoardID:    boardID,
+		Lines:      invite.Lines,
+		EventCount: 1,
+	}
+	return s.queue.Send(ctx, tx, "email_queue", job)
 }
 
 func notificationPayload(taskTitle, boardName, actorName, actorAvatarURL string, lines []string, eventCount int) map[string]any {

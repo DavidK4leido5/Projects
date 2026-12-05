@@ -1,42 +1,22 @@
-import { useSyncExternalStore } from "react";
 import type { Session } from "@supabase/supabase-js";
-import { supabase } from "./supabase";
+import { useEffect } from "react";
+import { ensureSessionStarted, useSessionStore } from "@/stores/session-store";
 
-type SessionState = Session | null | undefined;
-
-let state: SessionState = undefined;
-let started = false;
-const listeners = new Set<() => void>();
-
-function emit() {
-  for (const listener of listeners) listener();
-}
-
-function start() {
-  if (started) return;
-  started = true;
-
-  void supabase.auth.getSession().then(({ data }) => {
-    state = data.session;
-    emit();
-  });
-
-  supabase.auth.onAuthStateChange((_event, session) => {
-    state = session;
-    emit();
-  });
-}
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  start();
-  return () => listeners.delete(listener);
-}
-
-function getSnapshot(): SessionState {
-  return state;
-}
+/**
+ * @deprecated Use the session store directly (useSessionStore / useSessionUserId).
+ *
+ * Compatibility adapter for AuthGate and RealtimeSync, which still expect the
+ * old useSession() contract: undefined while the session is being restored,
+ * null when signed out, Session when signed in.
+ */
+export type SessionState = Session | null | undefined;
 
 export function useSession(): SessionState {
-  return useSyncExternalStore(subscribe, getSnapshot, () => undefined);
+  useEffect(() => {
+    ensureSessionStarted();
+  }, []);
+
+  const status = useSessionStore((state) => state.status);
+  const session = useSessionStore((state) => state.session);
+  return status === "checking" ? undefined : session;
 }

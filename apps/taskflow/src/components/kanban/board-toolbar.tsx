@@ -43,6 +43,8 @@ interface BoardToolbarProps {
   labels: TaskLabel[];
   /** INTEGRATION: opens the create-task modal; persist through the create-task mutation. */
   onNewTask?: () => void;
+  /** Prefetches the create-task modal chunk on hover/focus. */
+  onNewTaskIntent?: () => void;
   canCreate?: boolean;
   className?: string;
 }
@@ -59,6 +61,7 @@ export function BoardToolbar({
   members,
   labels,
   onNewTask,
+  onNewTaskIntent,
   canCreate = true,
   className,
 }: BoardToolbarProps) {
@@ -157,6 +160,8 @@ export function BoardToolbar({
         <Button
           type="button"
           onClick={onNewTask}
+          onPointerEnter={onNewTaskIntent}
+          onFocus={onNewTaskIntent}
           className="h-8 gap-1.5 rounded-lg bg-neutral-900 px-2.5 text-[13px] font-medium text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
         >
           <Plus className="size-3.5" aria-hidden="true" />

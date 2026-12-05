@@ -157,7 +157,8 @@ func assignmentLines(recipient Recipient, ctx RenderContext) []string {
 	removed = uniqueStrings(removed)
 	if recipient.NewAssignee {
 		// The direct-address line already covers this recipient; list only the
-		// other assignments in the batch.
+		// other assignments in the batch. The recipient's own removals are
+		// dropped too: a remove-then-re-add batch ends in the assigned state.
 		others := make([]string, 0, len(added))
 		for _, userID := range added {
 			if userID != recipient.UserID {
@@ -165,6 +166,13 @@ func assignmentLines(recipient Recipient, ctx RenderContext) []string {
 			}
 		}
 		added = others
+		remaining := make([]string, 0, len(removed))
+		for _, userID := range removed {
+			if userID != recipient.UserID {
+				remaining = append(remaining, userID)
+			}
+		}
+		removed = remaining
 	}
 	if len(added) == 0 && len(removed) == 0 {
 		return nil

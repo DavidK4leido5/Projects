@@ -115,3 +115,12 @@ export function useTaskPermissions(
     resource,
   ]);
 }
+
+/**
+ * Lightweight board-scoped check for Kanban cards, which only need the comment
+ * surface flag. Avoids building the full task permission object per card.
+ */
+export function useCanViewComments(boardId: string): boolean {
+  const { can } = usePermissions();
+  return can(ACTIONS.commentView, { boardId });
+}

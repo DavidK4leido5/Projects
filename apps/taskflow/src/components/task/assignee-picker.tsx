@@ -230,15 +230,10 @@ export function AssigneePicker({
   className,
 }: AssigneePickerProps) {
   const [open, setOpen] = useState(false);
-  // Local draft keeps fast multi-select correct while the parent round-trips
-  // the first change; the value prop takes over again once the popover closes.
-  const [draft, setDraft] = useState<Member[] | null>(null);
-  const selected = draft ?? value;
-
-  function handleOpenChange(nextOpen: boolean) {
-    setOpen(nextOpen);
-    setDraft(nextOpen ? value : null);
-  }
+  // No local draft: the parent writes the desired set into the pending queue
+  // synchronously, so value is already the optimistic selection. Rapid toggles
+  // always read the latest value and only the last selection reaches the API.
+  const selected = value;
 
   function toggle(member: Member) {
     if (!canAssignOthers && member.id !== currentUser.id) return;
@@ -246,12 +241,11 @@ export function AssigneePicker({
     const next = alreadySelected
       ? selected.filter((item) => item.id !== member.id)
       : [...selected, member];
-    setDraft(next);
     onChange(next);
   }
 
   return (
-    <Popover open={open} onOpenChange={handleOpenChange}>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         type="button"
         disabled={disabled}

@@ -28,7 +28,13 @@ interface KanbanBoardProps {
   onMoveTask: (taskId: string, status: TaskStatus, index: number) => void;
   /** Opens the create-task modal with the clicked column preselected. */
   onNewTask: (status: TaskStatus) => void;
+  /** Prefetches the create-task modal chunk on hover/focus intent. */
+  onNewTaskIntent?: () => void;
   onActions: (task: Task) => void;
+  /** Prefetches the task-actions drawer chunk on hover/focus intent. */
+  onActionsIntent?: () => void;
+  /** Board URL with filters, carried into task links so Back restores them. */
+  boardHref?: string;
   onSort: (sort: "priority" | "due") => void;
   /** Quick-add is a task:create action. */
   canQuickAdd?: boolean;
@@ -47,7 +53,10 @@ export function KanbanBoard({
   tasks,
   onMoveTask,
   onNewTask,
+  onNewTaskIntent,
   onActions,
+  onActionsIntent,
+  boardHref,
   onSort,
   canQuickAdd = true,
   canDragTask = () => true,
@@ -140,7 +149,10 @@ export function KanbanBoard({
             isOver={overStatus === status}
             showGhost={Boolean(activeTask && overStatus === status && activeTask.status !== status)}
             onActions={onActions}
+            onActionsIntent={onActionsIntent}
             onNewTask={onNewTask}
+            onNewTaskIntent={onNewTaskIntent}
+            boardHref={boardHref}
             onSort={onSort}
             canQuickAdd={canQuickAdd}
             canDragTask={canDragTask}
@@ -151,7 +163,13 @@ export function KanbanBoard({
       <DragOverlay dropAnimation={null} zIndex={60}>
         {activeTask ? (
           <div className="w-[284px] cursor-grabbing">
-            <TaskCard task={activeTask} boardId={boardId} onActions={onActions} overlay />
+            <TaskCard
+              task={activeTask}
+              boardId={boardId}
+              onActions={onActions}
+              boardHref={boardHref}
+              overlay
+            />
           </div>
         ) : null}
       </DragOverlay>

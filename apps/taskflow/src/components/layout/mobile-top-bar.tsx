@@ -28,7 +28,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { getRouteMeta, isTaskDetailRoute } from "./breadcrumbs";
 import { useWorkspace } from "@/hooks/use-workspace";
-import { useCommandMenu } from "./command-menu";
+import { useAppStore } from "@/stores/app-store";
 
 const menuLinks = [
   { href: "/boards", label: "Boards", icon: LayoutGrid },
@@ -40,7 +40,7 @@ const menuLinks = [
 export function MobileTopBar() {
   const pathname = usePathname();
   const router = useRouter();
-  const { setOpen } = useCommandMenu();
+  const openCommandPalette = useAppStore((state) => state.openCommandPalette);
   const { theme, setTheme } = useTheme();
   const { boards, tasks } = useWorkspace();
   const { title, backHref } = getRouteMeta(pathname, { boards, tasks });
@@ -66,7 +66,7 @@ export function MobileTopBar() {
 
       <button
         type="button"
-        onClick={() => setOpen(true)}
+        onClick={() => openCommandPalette()}
         aria-label="Search boards and pages"
         className="flex size-11 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
       >

@@ -147,6 +147,46 @@ func TestResolveRecipientsNewAssigneeFlag(t *testing.T) {
 	}
 }
 
+// TestResolveRecipientsRemovedThenReaddedLatestWins covers a batch where one
+// event removes an assignee and a later event adds them back. The final
+// assignment state wins, so the user is still a recipient and is not shown an
+// "unassigned" line for the round trip.
+func TestResolveRecipientsRemovedThenReaddedLatestWins(t *testing.T) {
+	directory := testDirectory(testPerson("bob", userRole, true, true))
+	directory.AssigneeIDs = []string{"bob"}
+
+	events := []Event{
+		testEvent("e1", "ana", EventAssigneesChanged, AssigneesPayload(nil, []string{"bob"})),
+		testEvent("e2", "ana", EventAssigneesChanged, AssigneesPayload([]string{"bob"}, nil)),
+	}
+	recipients := recipientsByID(ResolveRecipients(events, directory))
+
+	bob, ok := recipients["bob"]
+	if !ok {
+		t.Fatalf("re-added assignee must stay a recipient: %#v", recipients)
+	}
+	if !bob.NewAssignee {
+		t.Fatal("re-added assignee should be flagged as newly assigned")
+	}
+	copy := composeFor(t, bob, map[string]string{"ana": "Ana"})
+	assertLines(t, copy.Lines, "Ana assigned you to this task")
+}
+
+// TestResolveRecipientsRemovedLastStaysExcluded is the inverse: if the last
+// assignment event removes the user, every event in the batch excludes them.
+func TestResolveRecipientsRemovedLastStaysExcluded(t *testing.T) {
+	directory := testDirectory(testPerson("bob", userRole, true, true))
+	directory.AssigneeIDs = nil
+
+	events := []Event{
+		testEvent("e1", "ana", EventAssigneesChanged, AssigneesPayload([]string{"bob"}, nil)),
+		testEvent("e2", "ana", EventAssigneesChanged, AssigneesPayload(nil, []string{"bob"})),
+	}
+	if recipients := ResolveRecipients(events, directory); len(recipients) != 0 {
+		t.Fatalf("assignee removed by the last assignment event must be excluded: %#v", recipients)
+	}
+}
+
 func TestResolveRecipientsMentionRequestingBoardMember(t *testing.T) {
 	directory := testDirectory(
 		testPerson("frank", userRole, true, false),

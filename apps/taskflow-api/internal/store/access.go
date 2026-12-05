@@ -353,11 +353,16 @@ func (s *Store) UpsertBoardMember(ctx context.Context, boardID, userID, addedBy 
 	}
 	defer tx.Rollback(ctx)
 
-	if _, err := tx.Exec(ctx, `
+	// RETURNING tells a genuinely new membership apart from an existing one so
+	// only real adds notify the user.
+	var insertedID string
+	err = tx.QueryRow(ctx, `
 		insert into taskflow.board_members (board_id, user_id, added_by)
 		values ($1, $2, nullif($3, '')::uuid)
 		on conflict (board_id, user_id) do nothing
-	`, boardID, userID, addedBy); err != nil {
+		returning user_id::text
+	`, boardID, userID, addedBy).Scan(&insertedID)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return model.BoardMember{}, err
 	}
 	var member model.BoardMember
@@ -380,6 +385,11 @@ func (s *Store) UpsertBoardMember(ctx context.Context, boardID, userID, addedBy 
 	}
 	if member.Name == "" {
 		member.Name = workspaceName(member.Email)
+	}
+	if insertedID != "" {
+		if err := s.notifyBoardMemberAdded(ctx, tx, boardID, userID, addedBy); err != nil {
+			return model.BoardMember{}, err
+		}
 	}
 	return member, tx.Commit(ctx)
 }
@@ -911,22 +921,40 @@ func (s *Store) ReplaceUserBoards(ctx context.Context, actorID, userID string, b
 
 	// Personal boards are owner-only. Replacing a user's collaborative
 	// memberships must not remove them from their own personal boards or add
-	// them to somebody else's.
+	// them to somebody else's. Retained memberships are left untouched so the
+	// insert below only reports genuinely new board ids to notify.
+	if boardIDs == nil {
+		// A nil slice encodes as SQL NULL; an empty array keeps the NOT ANY
+		// predicate true so every collaborative membership is removed.
+		boardIDs = []string{}
+	}
 	if _, err := tx.Exec(ctx, `
 		delete from taskflow.board_members bm
 		using taskflow.boards b
-		where bm.board_id = b.id and bm.user_id = $1 and b.kind <> '`+permissions.BoardKindPersonal+`'
-	`, userID); err != nil {
+		where bm.board_id = b.id
+		  and bm.user_id = $1
+		  and b.kind <> '`+permissions.BoardKindPersonal+`'
+		  and not (bm.board_id = any($2::uuid[]))
+	`, userID, boardIDs); err != nil {
 		return err
 	}
 	for _, boardID := range boardIDs {
-		if _, err := tx.Exec(ctx, `
+		var insertedID string
+		err := tx.QueryRow(ctx, `
 			insert into taskflow.board_members (board_id, user_id, added_by)
 			select b.id, $2, nullif($3, '')::uuid
 			from taskflow.boards b
 			where b.id = $1 and b.kind <> '`+permissions.BoardKindPersonal+`'
 			on conflict (board_id, user_id) do nothing
-		`, boardID, userID, actorID); err != nil {
+			returning user_id::text
+		`, boardID, userID, actorID).Scan(&insertedID)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if insertedID == "" {
+			continue
+		}
+		if err := s.notifyBoardMemberAdded(ctx, tx, boardID, userID, actorID); err != nil {
 			return err
 		}
 	}

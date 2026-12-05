@@ -5,50 +5,49 @@ import {
   useQueryClient,
   type InfiniteData,
 } from "@tanstack/react-query";
-import { useSession } from "@/lib/auth-store";
+import { markAllNotificationsRead, markNotificationRead } from "@/lib/notifications";
 import {
-  fetchNotificationsPage,
-  fetchUnreadNotificationCount,
-  markAllNotificationsRead,
-  markNotificationRead,
-} from "@/lib/notifications";
+  notificationKeys,
+  notificationsFeedQueryOptions,
+  queryKeys,
+  unreadNotificationCountQueryOptions,
+} from "@/lib/query-keys";
+import { invalidateNotifications } from "@/lib/query-invalidation";
+import { useSessionUserId } from "@/stores/session-store";
 import type { NotificationFilter, NotificationPage } from "@/types/notification";
 
-export const notificationKeys = {
-  root: ["notifications"] as const,
-  feeds: (userId: string) => ["notifications", userId] as const,
-  feed: (userId: string, filter: NotificationFilter) => ["notifications", userId, filter] as const,
-  unread: (userId: string) => ["notifications", "unread", userId] as const,
-};
-
-function useNotificationUserId(): string {
-  const session = useSession();
-  if (!session) throw new Error("Your session has expired. Sign in again.");
-  return session.user.id;
-}
+export { notificationKeys };
 
 function useNotificationInvalidator() {
   const client = useQueryClient();
-  return () => {
-    void client.invalidateQueries({ queryKey: notificationKeys.root });
-  };
+  return () => invalidateNotifications(client);
 }
 
 type FeedCache = InfiniteData<NotificationPage>;
 
+/**
+ * Feeds and the unread count share the ["notifications", userId] prefix, so
+ * prefix-wide updates must skip the count cache.
+ */
+function isFeedCache(value: unknown): value is FeedCache {
+  return typeof value === "object" && value !== null && Array.isArray((value as FeedCache).pages);
+}
+
 interface ReadMutationContext {
-  previousFeeds: Array<[readonly unknown[], FeedCache | undefined]>;
+  previousFeeds: Array<[readonly unknown[], FeedCache]>;
   previousUnread: number | undefined;
 }
 
 function useReadCacheRollback() {
   const client = useQueryClient();
-  const userId = useNotificationUserId();
+  const userId = useSessionUserId();
 
   async function snapshot(): Promise<ReadMutationContext> {
     await client.cancelQueries({ queryKey: notificationKeys.root });
     return {
-      previousFeeds: client.getQueriesData<FeedCache>({ queryKey: notificationKeys.feeds(userId) }),
+      previousFeeds: client
+        .getQueriesData<FeedCache | number>({ queryKey: notificationKeys.feeds(userId) })
+        .filter((entry): entry is [readonly unknown[], FeedCache] => isFeedCache(entry[1])),
       previousUnread: client.getQueryData<number>(notificationKeys.unread(userId)),
     };
   }
@@ -62,13 +61,16 @@ function useReadCacheRollback() {
   }
 
   function updateFeeds(updater: (page: NotificationPage) => NotificationPage | null) {
-    client.setQueriesData<FeedCache>({ queryKey: notificationKeys.feeds(userId) }, (current) => {
-      if (!current) return current;
-      return {
-        ...current,
-        pages: current.pages.map((page) => updater(page) ?? page),
-      };
-    });
+    client.setQueriesData<FeedCache | number>(
+      { queryKey: notificationKeys.feeds(userId) },
+      (current) => {
+        if (!isFeedCache(current)) return current;
+        return {
+          ...current,
+          pages: current.pages.map((page) => updater(page) ?? page),
+        };
+      },
+    );
   }
 
   return { client, userId, snapshot, rollback, updateFeeds };
@@ -76,16 +78,8 @@ function useReadCacheRollback() {
 
 /** Paged, newest-first notifications for the active filter. */
 export function useNotifications(filter: NotificationFilter) {
-  const userId = useNotificationUserId();
-
-  return useInfiniteQuery({
-    queryKey: notificationKeys.feed(userId, filter),
-    queryFn: ({ pageParam }) => fetchNotificationsPage(userId, filter, pageParam),
-    initialPageParam: 0,
-    getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
-    staleTime: 15_000,
-    throwOnError: false,
-  });
+  const userId = useSessionUserId();
+  return useInfiniteQuery(notificationsFeedQueryOptions(userId, filter));
 }
 
 /**
@@ -93,13 +87,8 @@ export function useNotifications(filter: NotificationFilter) {
  * React Query dedupes every caller onto this single query key.
  */
 export function useNotificationUnreadCount(): number {
-  const userId = useNotificationUserId();
-  const { data } = useQuery({
-    queryKey: notificationKeys.unread(userId),
-    queryFn: () => fetchUnreadNotificationCount(userId),
-    staleTime: 30_000,
-    throwOnError: false,
-  });
+  const userId = useSessionUserId();
+  const { data } = useQuery(unreadNotificationCountQueryOptions(userId));
   return data ?? 0;
 }
 
@@ -122,7 +111,7 @@ export function useMarkNotificationRead() {
         }),
       }));
       if (wasUnread) {
-        client.setQueryData<number>(notificationKeys.unread(userId), (count) =>
+        client.setQueryData<number>(queryKeys.unreadNotificationCount(userId), (count) =>
           Math.max(0, (count ?? 0) - 1),
         );
       }
@@ -146,7 +135,7 @@ export function useMarkAllNotificationsRead() {
         ...page,
         items: page.items.map((item) => (item.readAt ? item : { ...item, readAt })),
       }));
-      client.setQueryData<number>(notificationKeys.unread(userId), 0);
+      client.setQueryData<number>(queryKeys.unreadNotificationCount(userId), 0);
       return context;
     },
     onError: (_error, _variables, context) => rollback(context),

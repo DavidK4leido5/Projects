@@ -10,14 +10,14 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { buttonVariants } from "@/components/ui/button";
 import { DEFAULT_COMMENT_FILTERS, type CommentFilters } from "@/lib/collab-utils";
-import { useCommentsUiStore, type CommentFilterKey } from "@/stores/comments-ui-store";
+import { useAppStore } from "@/stores/app-store";
 import { cn } from "@/lib/utils";
 import type { CommentThread, Profile } from "@/types/collab";
 import type { Task } from "@/types/task";
 import { CommentSearch } from "./comment-search";
 import { WatchersPopover } from "./watchers-popover";
 
-const FILTER_OPTIONS: Array<{ key: CommentFilterKey; label: string }> = [
+const FILTER_OPTIONS: Array<{ key: keyof CommentFilters; label: string }> = [
   { key: "comments", label: "Comments" },
   { key: "activity", label: "Activity" },
   { key: "mentions", label: "Mentions of me" },
@@ -45,10 +45,10 @@ export function CommentsHeader({
   onToggleSearch,
   onClose,
 }: CommentsHeaderProps) {
-  const filters = useCommentsUiStore((state) => state.filters);
-  const setFilter = useCommentsUiStore((state) => state.setFilter);
-  const search = useCommentsUiStore((state) => state.search);
-  const setSearch = useCommentsUiStore((state) => state.setSearch);
+  const filters = useAppStore((state) => state.comments.filters);
+  const setFilter = useAppStore((state) => state.setCommentFilter);
+  const search = useAppStore((state) => state.comments.search);
+  const setSearch = useAppStore((state) => state.setCommentSearch);
 
   const hasActiveFilters = (
     Object.keys(DEFAULT_COMMENT_FILTERS) as Array<keyof CommentFilters>

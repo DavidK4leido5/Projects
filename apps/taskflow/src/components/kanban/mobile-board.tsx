@@ -188,8 +188,12 @@ interface MobileBoardProps {
   activeStatus: TaskStatus;
   onActiveStatusChange: (status: TaskStatus) => void;
   onActions: (task: Task) => void;
+  onActionsIntent?: () => void;
   /** Opens the create-task modal. Omit when the user cannot create tasks. */
   onNewTask?: (status: TaskStatus) => void;
+  onNewTaskIntent?: () => void;
+  /** Board URL with filters, carried into task links so Back restores them. */
+  boardHref?: string;
   className?: string;
 }
 
@@ -199,7 +203,10 @@ export function MobileBoard({
   activeStatus,
   onActiveStatusChange,
   onActions,
+  onActionsIntent,
   onNewTask,
+  onNewTaskIntent,
+  boardHref,
   className,
 }: MobileBoardProps) {
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -268,12 +275,21 @@ export function MobileBoard({
               <div className="flex flex-col gap-2 pb-2">
                 {statusTasks.length > 0 ? (
                   statusTasks.map((task) => (
-                    <TaskCard key={task.id} task={task} boardId={boardId} onActions={onActions} />
+                    <TaskCard
+                      key={task.id}
+                      task={task}
+                      boardId={boardId}
+                      onActions={onActions}
+                      onActionsIntent={onActionsIntent}
+                      boardHref={boardHref}
+                    />
                   ))
                 ) : onNewTask ? (
                   <button
                     type="button"
                     onClick={() => onNewTask(status)}
+                    onPointerEnter={onNewTaskIntent}
+                    onFocus={onNewTaskIntent}
                     className="flex h-24 flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-border text-[11px] font-medium text-muted-foreground transition-colors hover:border-foreground/25 hover:text-foreground"
                   >
                     <Plus className="size-4" aria-hidden="true" />
@@ -293,11 +309,20 @@ export function MobileBoard({
   );
 }
 
-export function MobileFab({ onClick }: { onClick: () => void }) {
+export function MobileFab({
+  onClick,
+  onIntent,
+}: {
+  onClick: () => void;
+  /** Prefetches the create-task modal chunk on hover/focus. */
+  onIntent?: () => void;
+}) {
   return (
     <Button
       type="button"
       onClick={onClick}
+      onPointerEnter={onIntent}
+      onFocus={onIntent}
       aria-label="New task"
       className="fixed right-4 bottom-[calc(3.5rem+env(safe-area-inset-bottom)+0.75rem)] z-40 size-[52px] rounded-full bg-neutral-900 p-0 text-white shadow-lg shadow-black/20 transition-transform hover:bg-neutral-800 active:scale-95 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200 lg:hidden"
     >

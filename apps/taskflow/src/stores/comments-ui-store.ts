@@ -1,145 +1,94 @@
-import { create } from "zustand";
-import { createJSONStorage, persist } from "zustand/middleware";
-import type { AttachmentDescriptor } from "@/lib/collab-api";
-import { DEFAULT_COMMENT_FILTERS, type CommentFilters } from "@/lib/collab-utils";
+import type { CommentFilters } from "@/lib/collab-utils";
+import { useAppStore, type AppStoreState, type ReplyTarget } from "./app-store";
+import { useSessionStore } from "./session-store";
 
+export type { ReplyTarget } from "./app-store";
 export type CommentFilterKey = keyof CommentFilters;
 
-export interface ReplyTarget {
-  commentId: string;
-  name: string;
-}
-
-export interface PendingAttachment extends AttachmentDescriptor {
-  id: string;
-  previewUrl?: string;
-}
-
-interface CommentsUiState {
+/**
+ * Compatibility surface for the comments components. The comments slice now
+ * lives in the app store; this adapter keeps the old hook shape and, crucially,
+ * scopes drafts to the active user instead of a single global draft map.
+ *
+ * New code should use the app store directly (selectors + actions).
+ */
+export interface CommentsUiState {
   openTaskId: string | null;
+  replyTo: ReplyTarget | null;
+  filters: CommentFilters;
+  search: string;
+  collapsedDateKeys: string[];
+  newMessagesCount: number;
+  draftByTask: Record<string, string>;
+
   open: (taskId: string) => void;
   close: () => void;
-
-  replyTo: ReplyTarget | null;
   setReplyTo: (commentId: string, name: string) => void;
   clearReply: () => void;
-
-  filters: CommentFilters;
   setFilter: (key: CommentFilterKey, value?: boolean) => void;
-
-  search: string;
   setSearch: (value: string) => void;
-
-  collapsedDateKeys: string[];
   toggleDate: (key: string) => void;
-
-  draftByTask: Record<string, string>;
   setDraft: (taskId: string, value: string) => void;
   clearDraft: (taskId: string) => void;
-
-  newMessagesCount: number;
   setNewMessagesCount: (count: number) => void;
-
-  pendingAttachmentsByTask: Record<string, PendingAttachment[]>;
-  addPendingAttachment: (taskId: string, attachment: PendingAttachment) => void;
-  removePendingAttachment: (taskId: string, attachmentId: string) => void;
-  clearPending: (taskId: string) => void;
 }
 
-export const useCommentsUiStore = create<CommentsUiState>()(
-  persist(
-    (set) => ({
-      openTaskId: null,
-      open: (taskId) => set({ openTaskId: taskId }),
-      close: () => set({ openTaskId: null }),
+const EMPTY_DRAFTS: Record<string, string> = {};
 
-      replyTo: null,
-      setReplyTo: (commentId, name) => set({ replyTo: { commentId, name } }),
-      clearReply: () => set({ replyTo: null }),
+function activeUserId(): string | null {
+  return useSessionStore.getState().userId;
+}
 
-      filters: { ...DEFAULT_COMMENT_FILTERS },
-      setFilter: (key, value) =>
-        set((state) => ({
-          filters: {
-            ...state.filters,
-            [key]: value ?? !state.filters[key],
-          },
-        })),
+/** Stable action identities so effect dependencies do not churn. */
+const legacyActions = {
+  open: (taskId: string) => useAppStore.getState().openComments(taskId),
+  close: () => useAppStore.getState().closeComments(),
+  setReplyTo: (commentId: string, name: string) =>
+    useAppStore.getState().setReplyTo(commentId, name),
+  clearReply: () => useAppStore.getState().clearReply(),
+  setFilter: (key: CommentFilterKey, value?: boolean) =>
+    useAppStore.getState().setCommentFilter(key, value),
+  setSearch: (value: string) => useAppStore.getState().setCommentSearch(value),
+  toggleDate: (key: string) => useAppStore.getState().toggleCollapsedDate(key),
+  setDraft: (taskId: string, value: string) => {
+    const userId = activeUserId();
+    if (userId) useAppStore.getState().setDraft(userId, taskId, value);
+  },
+  clearDraft: (taskId: string) => {
+    const userId = activeUserId();
+    if (userId) useAppStore.getState().clearDraft(userId, taskId);
+  },
+  setNewMessagesCount: (count: number) => useAppStore.getState().setNewMessagesCount(count),
+};
 
-      search: "",
-      setSearch: (value) => set({ search: value }),
+type CommentsUiHook = {
+  <T>(selector: (state: CommentsUiState) => T): T;
+  getState: () => CommentsUiState;
+};
 
-      collapsedDateKeys: [],
-      toggleDate: (key) =>
-        set((state) => ({
-          collapsedDateKeys: state.collapsedDateKeys.includes(key)
-            ? state.collapsedDateKeys.filter((item) => item !== key)
-            : [...state.collapsedDateKeys, key],
-        })),
+function toCommentsUiState(state: AppStoreState, userId: string | null): CommentsUiState {
+  const { comments } = state;
+  return {
+    openTaskId: comments.openTaskId,
+    replyTo: comments.replyTo,
+    filters: comments.filters,
+    search: comments.search,
+    collapsedDateKeys: comments.collapsedDateKeys,
+    newMessagesCount: comments.newMessagesCount,
+    draftByTask: userId ? (comments.draftsByUser[userId] ?? EMPTY_DRAFTS) : EMPTY_DRAFTS,
+    ...legacyActions,
+  };
+}
 
-      draftByTask: {},
-      setDraft: (taskId, value) =>
-        set((state) => ({
-          draftByTask: {
-            ...state.draftByTask,
-            [taskId]: value,
-          },
-        })),
-      clearDraft: (taskId) =>
-        set((state) => {
-          const draftByTask = { ...state.draftByTask };
-          delete draftByTask[taskId];
-          return { draftByTask };
-        }),
+function buildCommentsUiHook(): CommentsUiHook {
+  function useCommentsUiStore<T>(selector: (state: CommentsUiState) => T): T {
+    const userId = useSessionStore((store) => store.userId);
+    return useAppStore((store) => selector(toCommentsUiState(store, userId)));
+  }
 
-      newMessagesCount: 0,
-      setNewMessagesCount: (count) => set({ newMessagesCount: Math.max(0, count) }),
+  return Object.assign(useCommentsUiStore, {
+    getState: () => toCommentsUiState(useAppStore.getState(), useSessionStore.getState().userId),
+  });
+}
 
-      pendingAttachmentsByTask: {},
-      addPendingAttachment: (taskId, attachment) =>
-        set((state) => ({
-          pendingAttachmentsByTask: {
-            ...state.pendingAttachmentsByTask,
-            [taskId]: [...(state.pendingAttachmentsByTask[taskId] ?? []), attachment],
-          },
-        })),
-      removePendingAttachment: (taskId, attachmentId) =>
-        set((state) => ({
-          pendingAttachmentsByTask: {
-            ...state.pendingAttachmentsByTask,
-            [taskId]: (state.pendingAttachmentsByTask[taskId] ?? []).filter(
-              (attachment) => attachment.id !== attachmentId,
-            ),
-          },
-        })),
-      clearPending: (taskId) =>
-        set((state) => {
-          const pendingAttachmentsByTask = { ...state.pendingAttachmentsByTask };
-          delete pendingAttachmentsByTask[taskId];
-          return { pendingAttachmentsByTask };
-        }),
-    }),
-    {
-      name: "taskflow-comments-ui",
-      storage: createJSONStorage(() => localStorage),
-      partialize: (state) => ({ draftByTask: state.draftByTask }),
-    },
-  ),
-);
-
-export const useCommentsStore = useCommentsUiStore;
-
-export const selectOpenTaskId = (state: CommentsUiState) => state.openTaskId;
-export const selectReplyTo = (state: CommentsUiState) => state.replyTo;
-export const selectFilters = (state: CommentsUiState) => state.filters;
-export const selectFilter = (key: CommentFilterKey) => (state: CommentsUiState) =>
-  state.filters[key];
-export const selectSearch = (state: CommentsUiState) => state.search;
-export const selectCollapsedDateKeys = (state: CommentsUiState) => state.collapsedDateKeys;
-export const selectNewMessagesCount = (state: CommentsUiState) => state.newMessagesCount;
-export const selectDraftForTask = (taskId: string) => (state: CommentsUiState) =>
-  state.draftByTask[taskId] ?? "";
-export const selectPendingAttachments = (taskId: string) => (state: CommentsUiState) =>
-  state.pendingAttachmentsByTask[taskId] ?? EMPTY_PENDING_ATTACHMENTS;
-
-const EMPTY_PENDING_ATTACHMENTS: PendingAttachment[] = [];
+export const useCommentsUiStore: CommentsUiHook = buildCommentsUiHook();

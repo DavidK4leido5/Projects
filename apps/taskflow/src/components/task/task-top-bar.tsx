@@ -42,6 +42,8 @@ export interface TaskSibling {
 interface TaskTopBarProps {
   board: Board;
   task: Task;
+  /** Board URL with filters, so Back restores the filtered board view. */
+  boardHref?: string;
   previousTask: TaskSibling | null;
   nextTask: TaskSibling | null;
   onStatusChange: (status: TaskStatus) => void;
@@ -156,10 +158,12 @@ function TaskNavButton({
   direction,
   task,
   boardId,
+  boardHref,
 }: {
   direction: "previous" | "next";
   task: TaskSibling | null;
   boardId: string;
+  boardHref?: string;
 }) {
   const label = direction === "previous" ? "Previous task" : "Next task";
   const Icon = direction === "previous" ? ChevronLeft : ChevronRight;
@@ -175,6 +179,7 @@ function TaskNavButton({
   return (
     <Link
       href={`/boards/${boardId}/tasks/${task.id}`}
+      state={boardHref ? { boardHref } : undefined}
       aria-label={label}
       title={task.title}
       className={cn(buttonVariants({ variant: "ghost", size: "icon-sm" }), "text-muted-foreground")}
@@ -197,6 +202,7 @@ function TaskNavButton({
 export function TaskTopBar({
   board,
   task,
+  boardHref,
   previousTask,
   nextTask,
   onStatusChange,
@@ -210,12 +216,14 @@ export function TaskTopBar({
   canDelete = true,
   canUpdateStatus = true,
 }: TaskTopBarProps) {
+  const backHref = boardHref ?? `/boards/${board.id}`;
+
   return (
     <>
       <header className="fixed inset-x-0 top-0 z-30 border-b border-border/60 bg-background/95 pt-[env(safe-area-inset-top)] backdrop-blur lg:hidden">
         <div className="flex h-12 items-center gap-1 px-1.5">
           <Link
-            href={`/boards/${board.id}`}
+            href={backHref}
             aria-label={`Back to ${board.name}`}
             className={cn(
               buttonVariants({ variant: "ghost", size: "icon-sm" }),
@@ -251,12 +259,15 @@ export function TaskTopBar({
 
       <div className="hidden items-center justify-between gap-3 pt-1 lg:flex">
         <Link
-          href={`/boards/${board.id}`}
+          href={backHref}
           className="inline-flex min-w-0 items-center gap-1.5 rounded-md py-1 text-[12px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
         >
           <ArrowLeft className="size-3.5 shrink-0" aria-hidden="true" />
           <span
-            className={cn("size-2 shrink-0 rounded-full", tintStyles[board.tint].dot)}
+            className={cn(
+              "size-2 shrink-0 rounded-full",
+              (tintStyles[board.tint] ?? tintStyles.violet).dot,
+            )}
             aria-hidden="true"
           />
           <span className="truncate">{board.name}</span>
@@ -269,8 +280,18 @@ export function TaskTopBar({
           />
           <Separator orientation="vertical" className="mx-1 h-4" />
           <div className="flex items-center gap-0.5">
-            <TaskNavButton direction="previous" task={previousTask} boardId={board.id} />
-            <TaskNavButton direction="next" task={nextTask} boardId={board.id} />
+            <TaskNavButton
+              direction="previous"
+              task={previousTask}
+              boardId={board.id}
+              boardHref={boardHref}
+            />
+            <TaskNavButton
+              direction="next"
+              task={nextTask}
+              boardId={board.id}
+              boardHref={boardHref}
+            />
           </div>
           {onOpenComments ? (
             <Button

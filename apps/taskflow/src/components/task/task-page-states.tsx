@@ -53,6 +53,8 @@ export function TaskPageSkeleton() {
 interface TaskPageErrorProps {
   boardId?: string;
   boardName?: string;
+  /** Board URL with filters, so Back restores the filtered board view. */
+  boardHref?: string;
   onRetry: () => void;
 }
 
@@ -60,7 +62,7 @@ interface TaskPageErrorProps {
  * Inline recoverable error. Keeps the page shell intact so a failed lookup never
  * blanks the route; "Try again" re-runs the loader via the retry callback.
  */
-export function TaskPageError({ boardId, boardName, onRetry }: TaskPageErrorProps) {
+export function TaskPageError({ boardId, boardName, boardHref, onRetry }: TaskPageErrorProps) {
   return (
     <div
       role="alert"
@@ -81,7 +83,7 @@ export function TaskPageError({ boardId, boardName, onRetry }: TaskPageErrorProp
         </Button>
         {boardId ? (
           <Link
-            href={`/boards/${boardId}`}
+            href={boardHref ?? `/boards/${boardId}`}
             className={cn(
               buttonVariants({ variant: "ghost", size: "sm" }),
               "text-muted-foreground",

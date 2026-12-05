@@ -22,6 +22,9 @@ interface ListViewProps {
   boardId: string;
   group: GroupKey;
   onActions: (task: Task) => void;
+  onActionsIntent?: () => void;
+  /** Board URL with filters, carried into task links so Back restores them. */
+  boardHref?: string;
   className?: string;
 }
 
@@ -50,10 +53,14 @@ function TaskRow({
   task,
   boardId,
   onActions,
+  onActionsIntent,
+  boardHref,
 }: {
   task: Task;
   boardId: string;
   onActions: (task: Task) => void;
+  onActionsIntent?: () => void;
+  boardHref?: string;
 }) {
   const { completed, total } = getChecklistCount(task);
   const tone = dueTone(task);
@@ -63,6 +70,7 @@ function TaskRow({
     <div className="group/row relative flex h-9 items-center gap-2 border-b border-border/50 pr-1 pl-2 transition-colors last:border-b-0 hover:bg-muted/40">
       <Link
         href={`/boards/${boardId}/tasks/${task.id}`}
+        state={boardHref ? { boardHref } : undefined}
         className="flex min-w-0 flex-1 items-center gap-2 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
         aria-label={`Open task: ${task.title}`}
       >
@@ -122,6 +130,8 @@ function TaskRow({
         size="icon-xs"
         aria-label={`Actions for ${task.title}`}
         onClick={() => onActions(task)}
+        onPointerEnter={onActionsIntent}
+        onFocus={onActionsIntent}
         className="shrink-0 text-muted-foreground opacity-0 transition-opacity group-focus-within/row:opacity-100 group-hover/row:opacity-100 max-sm:opacity-100"
       >
         <MoreHorizontal />
@@ -130,7 +140,15 @@ function TaskRow({
   );
 }
 
-export function ListView({ tasks, boardId, group, onActions, className }: ListViewProps) {
+export function ListView({
+  tasks,
+  boardId,
+  group,
+  onActions,
+  onActionsIntent,
+  boardHref,
+  className,
+}: ListViewProps) {
   const groups = groupTasks(tasks, group);
 
   return (
@@ -151,7 +169,14 @@ export function ListView({ tasks, boardId, group, onActions, className }: ListVi
           <CollapsibleContent>
             {item.tasks.length > 0 ? (
               item.tasks.map((task) => (
-                <TaskRow key={task.id} task={task} boardId={boardId} onActions={onActions} />
+                <TaskRow
+                  key={task.id}
+                  task={task}
+                  boardId={boardId}
+                  onActions={onActions}
+                  onActionsIntent={onActionsIntent}
+                  boardHref={boardHref}
+                />
               ))
             ) : (
               <p className="flex h-8 items-center pl-8 text-[11px] text-muted-foreground">

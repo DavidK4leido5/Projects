@@ -27,8 +27,11 @@ interface KanbanColumnProps {
   isOver: boolean;
   showGhost: boolean;
   onActions: (task: Task) => void;
+  onActionsIntent?: () => void;
   /** Opens the create-task modal with this column preselected. */
   onNewTask: (status: TaskStatus) => void;
+  onNewTaskIntent?: () => void;
+  boardHref?: string;
   /** INTEGRATION: applies a board-wide ordering change. */
   onSort: (sort: "priority" | "due") => void;
   canQuickAdd?: boolean;
@@ -42,7 +45,10 @@ export function KanbanColumn({
   isOver,
   showGhost,
   onActions,
+  onActionsIntent,
   onNewTask,
+  onNewTaskIntent,
+  boardHref,
   onSort,
   canQuickAdd = true,
   canDragTask = () => true,
@@ -86,7 +92,10 @@ export function KanbanColumn({
             <DropdownMenuContent align="end" className="w-44">
               {canQuickAdd ? (
                 <>
-                  <DropdownMenuItem onClick={() => onNewTask(status)}>
+                  <DropdownMenuItem
+                    onClick={() => onNewTask(status)}
+                    onPointerEnter={onNewTaskIntent}
+                  >
                     <Plus className="size-3.5" /> Add task
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
@@ -105,6 +114,8 @@ export function KanbanColumn({
               size="icon-xs"
               aria-label={`Add task to ${label}`}
               onClick={() => onNewTask(status)}
+              onPointerEnter={onNewTaskIntent}
+              onFocus={onNewTaskIntent}
               className="text-muted-foreground hover:bg-background/80"
             >
               <Plus />
@@ -128,7 +139,13 @@ export function KanbanColumn({
                     className="absolute top-0 right-2.5 left-2.5"
                     style={{ transform: `translateY(${virtualItem.start}px)` }}
                   >
-                    <TaskCard task={task} boardId={boardId} onActions={onActions} />
+                    <TaskCard
+                      task={task}
+                      boardId={boardId}
+                      onActions={onActions}
+                      onActionsIntent={onActionsIntent}
+                      boardHref={boardHref}
+                    />
                   </div>
                 );
               })}
@@ -154,6 +171,8 @@ export function KanbanColumn({
                     task={task}
                     boardId={boardId}
                     onActions={onActions}
+                    onActionsIntent={onActionsIntent}
+                    boardHref={boardHref}
                     canDrag={canDragTask(task)}
                   />
                 ))}
@@ -170,6 +189,8 @@ export function KanbanColumn({
                 <button
                   type="button"
                   onClick={() => onNewTask(status)}
+                  onPointerEnter={onNewTaskIntent}
+                  onFocus={onNewTaskIntent}
                   className="flex h-24 flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-border text-[11px] font-medium text-muted-foreground transition-colors hover:border-foreground/25 hover:text-foreground"
                 >
                   <Plus className="size-4" aria-hidden="true" />

@@ -405,9 +405,12 @@ export function BoardRow({
 
 export function CreateBoardCard({
   onClick,
+  onIntent,
   variant = "grid",
 }: {
   onClick: () => void;
+  /** Prefetches the new-board form chunk on hover/focus. */
+  onIntent?: () => void;
   variant?: "grid" | "list";
 }) {
   if (variant === "list") {
@@ -415,6 +418,8 @@ export function CreateBoardCard({
       <button
         type="button"
         onClick={onClick}
+        onPointerEnter={onIntent}
+        onFocus={onIntent}
         className="group mt-2 flex w-full items-center gap-3 rounded-xl border border-dashed border-border px-3 py-3 text-left transition-colors hover:border-foreground/25 hover:bg-muted/30 active:scale-[0.997] sm:px-4"
       >
         <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground transition-colors group-hover:bg-background group-hover:text-foreground">
@@ -430,6 +435,8 @@ export function CreateBoardCard({
     <button
       type="button"
       onClick={onClick}
+      onPointerEnter={onIntent}
+      onFocus={onIntent}
       className="group flex h-full min-h-[240px] flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border px-4 py-8 text-center transition-colors hover:border-foreground/25 hover:bg-muted/30 active:scale-[0.997]"
     >
       <span className="flex size-9 items-center justify-center rounded-lg bg-muted text-muted-foreground transition-colors group-hover:bg-background group-hover:text-foreground">

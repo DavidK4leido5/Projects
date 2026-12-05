@@ -1,25 +1,16 @@
 import { useQuery } from "@tanstack/react-query";
-import { setAuthSession } from "@/lib/api";
-import { useSession } from "@/lib/auth-store";
-import { createSignedAttachmentUrl } from "@/lib/collab-api";
+import { attachmentUrlQueryOptions } from "@/lib/query-keys";
+import { useSessionUserId } from "@/stores/session-store";
 
-export const attachmentUrlKey = (storagePath: string, userId: string) =>
-  ["attachment-url", storagePath, userId] as const;
+export { attachmentUrlKey } from "@/lib/query-keys";
 
 export function useAttachmentUrl(storagePath?: string | null) {
-  const session = useSession();
-  const userId = session?.user.id ?? "anonymous";
-  const enabled = Boolean(storagePath && session);
+  const userId = useSessionUserId();
+  const enabled = Boolean(storagePath);
 
   const query = useQuery({
-    queryKey: attachmentUrlKey(storagePath ?? "", userId),
-    queryFn: async () => {
-      setAuthSession(session ?? null);
-      return createSignedAttachmentUrl(storagePath as string);
-    },
+    ...attachmentUrlQueryOptions(storagePath ?? "", userId),
     enabled,
-    staleTime: 50 * 60_000,
-    gcTime: 60 * 60_000,
     retry: 1,
   });
 

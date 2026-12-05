@@ -23,7 +23,7 @@ import {
   useNotificationUnreadCount,
   useNotifications,
 } from "@/hooks/use-notifications";
-import { NOTIFICATION_FILTERS } from "@/lib/notifications";
+import { NOTIFICATION_FILTERS, notificationHref } from "@/lib/notifications";
 import { cn } from "@/lib/utils";
 import type { NotificationFilter, NotificationItem } from "@/types/notification";
 
@@ -34,7 +34,7 @@ const EMPTY_STATES: Record<
   all: {
     icon: InboxIcon,
     title: "You're all caught up",
-    description: "New mentions, comments, and task updates will land here.",
+    description: "New mentions, comments, task updates, and board invites will land here.",
   },
   unread: {
     icon: CheckCheck,
@@ -44,7 +44,7 @@ const EMPTY_STATES: Record<
   assigned: {
     icon: UserRoundCheck,
     title: "No assignments yet",
-    description: "Tasks assigned to you will show up here.",
+    description: "Tasks assigned to you and boards you're invited to will show up here.",
   },
   mentions: {
     icon: AtSign,
@@ -67,11 +67,6 @@ function relativeTime(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
   return formatDistanceToNow(date, { addSuffix: true });
-}
-
-function notificationHref(item: NotificationItem): string | null {
-  if (!item.boardId || !item.taskId) return null;
-  return `/boards/${item.boardId}/tasks/${item.taskId}`;
 }
 
 function NotificationRow({
@@ -213,7 +208,7 @@ export default function InboxPage() {
             Inbox
           </h1>
           <p className="mt-1 text-[12px] text-muted-foreground">
-            Mentions, comments, and task updates land here.
+            Mentions, comments, task updates, and board invites land here.
           </p>
         </div>
         <div className="flex items-center gap-2">

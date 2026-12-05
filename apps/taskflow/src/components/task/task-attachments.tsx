@@ -1,12 +1,55 @@
-import { Paperclip } from "lucide-react";
+import { Paperclip, RotateCcw } from "lucide-react";
 import type { AttachmentDescriptor } from "@/lib/collab-api";
 import { toast } from "sonner";
 import { AttachmentGrid } from "@/components/attachments/attachment-grid";
 import { AttachmentUploader } from "@/components/attachments/attachment-uploader";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useAddTaskAttachment, useDeleteAttachment, useTaskAttachments } from "@/hooks/use-collab";
 import { useWorkspace } from "@/hooks/use-workspace";
 import type { Attachment } from "@/types/collab";
 import type { Task } from "@/types/task";
+
+/** Local fallback while the attachment query resolves; the rest of the task renders immediately. */
+export function TaskAttachmentsSkeleton() {
+  return (
+    <section aria-busy="true" aria-label="Loading attachments" className="min-w-0">
+      <div className="flex items-center justify-between gap-2">
+        <Skeleton className="h-4 w-24" />
+        <Skeleton className="h-6 w-16 rounded-md" />
+      </div>
+      <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-3">
+        {Array.from({ length: 3 }).map((_, index) => (
+          <Skeleton key={index} className="h-20 rounded-lg" />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/** Local error boundary fallback: attachments failing never blanks the task page. */
+export function TaskAttachmentsBoundaryFallback() {
+  return (
+    <section
+      role="alert"
+      aria-label="Attachments unavailable"
+      className="flex flex-col items-start gap-2 rounded-lg border border-border/70 px-3 py-3"
+    >
+      <p className="text-[12px] font-medium">Could not load attachments.</p>
+      <p className="text-[11px] text-muted-foreground">The rest of the task is still available.</p>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={() => window.location.reload()}
+        className="h-7 gap-1.5 text-[11px]"
+      >
+        <RotateCcw className="size-3" aria-hidden="true" />
+        Retry
+      </Button>
+    </section>
+  );
+}
 
 interface TaskAttachmentsProps {
   task: Task;

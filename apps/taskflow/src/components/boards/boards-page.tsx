@@ -1,4 +1,4 @@
-import { useMemo, useState, useTransition } from "react";
+import { lazy, Suspense, useEffect, useMemo } from "react";
 import { LayoutGrid, LayoutList, Plus, SearchX } from "lucide-react";
 import { toast } from "sonner";
 import { useCreateBoard, useDeleteBoard, useUpdateBoard } from "@/hooks/use-workspace";
@@ -8,8 +8,10 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { getBoardTaskTotal } from "@/lib/board-utils";
+import type { BoardListParams } from "@/lib/board-view-params";
 import { daysUntil } from "@/lib/task-utils";
 import { cn } from "@/lib/utils";
+import { useAppStore } from "@/stores/app-store";
 import { BOARD_KINDS, type Board, type BoardKind } from "@/types/board";
 import type { Member, Task } from "@/types/task";
 import { BoardCard, BoardRow, CreateBoardCard } from "./board-card";
@@ -18,32 +20,48 @@ import {
   getFilterCount,
   type BoardFilter,
   type BoardSort,
-  type BoardView,
 } from "./board-display";
 import { BoardsBrowseGroups } from "./browse-groups";
 import { BoardsFilterBar } from "./filter-bar";
-import { NewBoardForm, type NewBoardInput } from "./new-board-form";
+import { useSearchDraft } from "./use-search-draft";
+import type { NewBoardInput } from "./new-board-form";
+
+const NewBoardForm = lazy(() =>
+  import("./new-board-form").then((module) => ({ default: module.NewBoardForm })),
+);
+
+/** Warm the modal chunk on pointer/focus intent so opening stays instant. */
+function prefetchNewBoardForm(): void {
+  void import("./new-board-form");
+}
 
 interface BoardsPageProps {
   boards: Board[];
   tasks: Task[];
   currentUser: Member;
-  openNewOnLoad: boolean;
+  /** URL-backed list state (/boards?q=&filter=&sort=&view=&new=1). */
+  params: BoardListParams;
+  onParamsChange: (next: Partial<BoardListParams>) => void;
 }
 
 const GRID_CLASS = "grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3";
 
-export function BoardsPage({ boards, tasks, currentUser, openNewOnLoad }: BoardsPageProps) {
-  const [filter, setFilter] = useState<BoardFilter>("all");
-  const [search, setSearch] = useState("");
-  const [sort, setSort] = useState<BoardSort>("updated");
-  const [view, setView] = useState<BoardView>("grid");
+export function BoardsPage({
+  boards,
+  tasks,
+  currentUser,
+  params,
+  onParamsChange,
+}: BoardsPageProps) {
+  const filter = params.filter;
+  const sort = params.sort;
+  const view = params.layout;
+  const search = useSearchDraft(params.search, (value) => onParamsChange({ search: value }));
   const { can, isUser } = usePermissions();
   const canCreateBoard = can(ACTIONS.boardCreate);
   // USER accounts can only create personal boards; admins and project managers create any kind.
   const allowedBoardKinds: BoardKind[] = isUser ? ["personal"] : [...BOARD_KINDS];
-  const [newBoardOpen, setNewBoardOpen] = useState(openNewOnLoad && canCreateBoard);
-  const [isTransitioning, startTransition] = useTransition();
+  const newBoardOpen = canCreateBoard && params.newBoard;
 
   const createBoard = useCreateBoard();
   const updateBoard = useUpdateBoard();
@@ -54,6 +72,17 @@ export function BoardsPage({ boards, tasks, currentUser, openNewOnLoad }: Boards
     : deleteBoard.isPending
       ? deleteBoard.variables
       : undefined;
+
+  // Drop remembered view modes for boards that no longer exist.
+  useEffect(() => {
+    useAppStore.getState().pruneBoardViews(boards.map((board) => board.id));
+  }, [boards]);
+
+  // A deep link to ?new=1 on an account that cannot create boards should not
+  // leave a dead param behind.
+  useEffect(() => {
+    if (params.newBoard && !canCreateBoard) onParamsChange({ newBoard: false });
+  }, [canCreateBoard, onParamsChange, params.newBoard]);
 
   const counts: Record<BoardFilter, number> = useMemo(
     () => ({
@@ -90,31 +119,35 @@ export function BoardsPage({ boards, tasks, currentUser, openNewOnLoad }: Boards
     " due this week";
 
   const filteredBoards = useMemo(
-    () => filterAndSortBoards(boards, filter, search, sort),
-    [boards, filter, search, sort],
+    () => filterAndSortBoards(boards, filter, params.search, sort),
+    [boards, filter, params.search, sort],
   );
 
-  const isFiltering = filter !== "all" || search.trim().length > 0;
+  const isFiltering = filter !== "all" || params.search.trim().length > 0;
   const hasNoBoards = boards.length === 0;
   const showNoResults = !hasNoBoards && filteredBoards.length === 0;
 
-  function handleFilterChange(next: BoardFilter) {
-    startTransition(() => setFilter(next));
+  function openNewBoard() {
+    if (!canCreateBoard) return;
+    prefetchNewBoardForm();
+    onParamsChange({ newBoard: true });
+  }
+
+  function closeNewBoard() {
+    onParamsChange({ newBoard: false });
   }
 
   function handleSearchChange(next: string) {
-    startTransition(() => setSearch(next));
-  }
-
-  function handleSortChange(next: BoardSort) {
-    startTransition(() => setSort(next));
+    if (next === "") {
+      search.commit("");
+      return;
+    }
+    search.setValue(next);
   }
 
   function handleClearFilters() {
-    startTransition(() => {
-      setFilter("all");
-      setSearch("");
-    });
+    search.commit("");
+    onParamsChange({ filter: "all" });
   }
 
   function handlePinToggle(boardId: string) {
@@ -180,9 +213,6 @@ export function BoardsPage({ boards, tasks, currentUser, openNewOnLoad }: Boards
         tint: input.tint,
         icon: input.icon,
       });
-      setFilter("all");
-      setSearch("");
-      setSort("updated");
       toast.success("Board created", { description: input.name });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not create the board");
@@ -193,7 +223,9 @@ export function BoardsPage({ boards, tasks, currentUser, openNewOnLoad }: Boards
   const newBoardButton = canCreateBoard ? (
     <Button
       type="button"
-      onClick={() => setNewBoardOpen(true)}
+      onClick={openNewBoard}
+      onPointerEnter={prefetchNewBoardForm}
+      onFocus={prefetchNewBoardForm}
       disabled={createBoard.isPending}
       className="h-11 gap-1.5 bg-foreground px-3.5 text-background hover:bg-foreground/90 sm:h-8"
     >
@@ -216,7 +248,7 @@ export function BoardsPage({ boards, tasks, currentUser, openNewOnLoad }: Boards
             value={[view]}
             onValueChange={(next) => {
               const value = next[0];
-              if (value === "grid" || value === "list") setView(value);
+              if (value === "grid" || value === "list") onParamsChange({ layout: value });
             }}
             spacing={0}
             aria-label="Board layout"
@@ -242,21 +274,25 @@ export function BoardsPage({ boards, tasks, currentUser, openNewOnLoad }: Boards
       </header>
 
       <div className="flex flex-col gap-4">
-        <BoardsBrowseGroups filter={filter} counts={counts} onFilterChange={handleFilterChange} />
+        <BoardsBrowseGroups
+          filter={filter}
+          counts={counts}
+          onFilterChange={(next) => onParamsChange({ filter: next })}
+        />
 
         <BoardsFilterBar
           filter={filter}
           counts={counts}
-          onFilterChange={handleFilterChange}
-          search={search}
+          onFilterChange={(next) => onParamsChange({ filter: next })}
+          search={search.value}
           onSearchChange={handleSearchChange}
           sort={sort}
-          onSortChange={handleSortChange}
+          onSortChange={(next: BoardSort) => onParamsChange({ sort: next })}
         />
 
         <section
           aria-label="Boards list"
-          aria-busy={isTransitioning || pendingBoardId !== undefined}
+          aria-busy={pendingBoardId !== undefined}
           className="min-w-0"
         >
           {hasNoBoards ? (
@@ -269,7 +305,7 @@ export function BoardsPage({ boards, tasks, currentUser, openNewOnLoad }: Boards
                   : "Boards keep related tasks, owners, and progress in one place. Create the first one to get started."
               }
               actionLabel={canCreateBoard ? "Create a board" : undefined}
-              onAction={canCreateBoard ? () => setNewBoardOpen(true) : undefined}
+              onAction={canCreateBoard ? openNewBoard : undefined}
             />
           ) : showNoResults ? (
             <EmptyState
@@ -297,7 +333,7 @@ export function BoardsPage({ boards, tasks, currentUser, openNewOnLoad }: Boards
               }
               onAction={
                 filter === "personal" && canCreateBoard
-                  ? () => setNewBoardOpen(true)
+                  ? openNewBoard
                   : isFiltering
                     ? handleClearFilters
                     : undefined
@@ -318,7 +354,7 @@ export function BoardsPage({ boards, tasks, currentUser, openNewOnLoad }: Boards
                 />
               ))}
               {filter === "archived" || !canCreateBoard ? null : (
-                <CreateBoardCard onClick={() => setNewBoardOpen(true)} />
+                <CreateBoardCard onClick={openNewBoard} onIntent={prefetchNewBoardForm} />
               )}
             </div>
           ) : (
@@ -338,22 +374,30 @@ export function BoardsPage({ boards, tasks, currentUser, openNewOnLoad }: Boards
                 ))}
               </div>
               {filter === "archived" || !canCreateBoard ? null : (
-                <CreateBoardCard variant="list" onClick={() => setNewBoardOpen(true)} />
+                <CreateBoardCard
+                  variant="list"
+                  onClick={openNewBoard}
+                  onIntent={prefetchNewBoardForm}
+                />
               )}
             </>
           )}
         </section>
       </div>
 
-      {canCreateBoard ? (
-        <NewBoardForm
-          open={newBoardOpen}
-          onOpenChange={setNewBoardOpen}
-          currentUser={currentUser}
-          pending={createBoard.isPending}
-          allowedKinds={allowedBoardKinds}
-          onCreateBoard={handleCreateBoard}
-        />
+      {canCreateBoard && newBoardOpen ? (
+        <Suspense fallback={null}>
+          <NewBoardForm
+            open
+            onOpenChange={(open) => {
+              if (!open) closeNewBoard();
+            }}
+            currentUser={currentUser}
+            pending={createBoard.isPending}
+            allowedKinds={allowedBoardKinds}
+            onCreateBoard={handleCreateBoard}
+          />
+        </Suspense>
       ) : null}
     </div>
   );

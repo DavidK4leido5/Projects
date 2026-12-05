@@ -18,6 +18,47 @@ export function boardOwnerId(board: Board): string {
   return ownerId ?? board.createdBy;
 }
 
+interface BoardIndex {
+  boardIds: ReadonlySet<string>;
+  boardsById: ReadonlyMap<string, Board>;
+}
+
+/**
+ * Board index cache. Every Kanban card calls a permission hook, so rebuilding
+ * a Set/Map per card is wasted work. The workspace boards array is replaced
+ * only when the query refetches, which is exactly when the index must change.
+ */
+const boardIndexCache = new WeakMap<readonly Board[], BoardIndex>();
+
+function boardIndexFor(boards: readonly Board[]): BoardIndex {
+  const cached = boardIndexCache.get(boards);
+  if (cached) return cached;
+  const index: BoardIndex = {
+    boardIds: new Set(boards.map((board) => board.id)),
+    boardsById: new Map(boards.map((board) => [board.id, board])),
+  };
+  boardIndexCache.set(boards, index);
+  return index;
+}
+
+const permissionUserCache = new WeakMap<object, PermissionUser>();
+
+function permissionUserFor(currentUser: {
+  id: string;
+  role: PermissionUser["role"];
+  isActive: boolean;
+}): PermissionUser {
+  const cached = permissionUserCache.get(currentUser);
+  if (cached) return cached;
+  const user: PermissionUser = {
+    id: currentUser.id,
+    role: currentUser.role,
+    isActive: currentUser.isActive,
+  };
+  permissionUserCache.set(currentUser, user);
+  return user;
+}
+
 export interface UsePermissionsResult {
   can: (action: Action, resource?: PermissionResource) => boolean;
   canAccessBoard: (boardId: string) => boolean;
@@ -31,17 +72,8 @@ export interface UsePermissionsResult {
 export function usePermissions(): UsePermissionsResult {
   const { boards, currentUser } = useWorkspace();
 
-  const boardIds = useMemo(() => new Set(boards.map((board) => board.id)), [boards]);
-  const boardsById = useMemo(() => new Map(boards.map((board) => [board.id, board])), [boards]);
-
-  const permissionUser = useMemo<PermissionUser>(
-    () => ({
-      id: currentUser.id,
-      role: currentUser.role,
-      isActive: currentUser.isActive,
-    }),
-    [currentUser.id, currentUser.isActive, currentUser.role],
-  );
+  const { boardIds, boardsById } = boardIndexFor(boards);
+  const permissionUser = permissionUserFor(currentUser);
 
   const can = useCallback(
     (action: Action, resource: PermissionResource = {}) => {

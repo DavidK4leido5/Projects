@@ -1,5 +1,5 @@
-import { lazy, Suspense, useMemo, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useParams, useRouter } from "@/lib/navigation";
 import { LayoutGrid, SearchX } from "lucide-react";
 import { toast } from "sonner";
@@ -7,99 +7,106 @@ import { BoardHeader } from "@/components/kanban/board-header";
 import { BoardSkeleton } from "@/components/kanban/board-skeleton";
 import { BoardToolbar } from "@/components/kanban/board-toolbar";
 import { filterTasks, hasActiveFilters, sortTasks } from "@/components/kanban/filters";
-import { mapTask, type WorkspaceData } from "@/lib/mappers";
 import { ListView } from "@/components/kanban/list-view";
 import { MobileBoard, MobileFab, MobileToolbar } from "@/components/kanban/mobile-board";
-import { NewTaskForm } from "@/components/kanban/new-task-form";
-import { TaskActionsDrawer } from "@/components/kanban/task-actions-drawer";
 import {
   EMPTY_BOARD_FILTERS,
-  type BoardFilters,
   type BoardMenuAction,
   type BoardView,
-  type GroupKey,
   type NewTaskValues,
-  type SortKey,
   type TaskChanges,
 } from "@/components/kanban/types";
 import { EmptyState } from "@/components/shared/empty-state";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { usePermissions } from "@/hooks/use-permissions";
+import { useTaskMutations, useTaskOverlays } from "@/hooks/use-task-mutations";
 import { ACTIONS } from "@/permissions/policy";
+import { useDeleteTask, useUpdateBoard, useWorkspace } from "@/hooks/use-workspace";
 import {
-  useAddChecklistItem,
-  useCreateTask,
-  useDeleteTask,
-  useSetTaskAssignees,
-  useSetTaskLabels,
-  useUpdateBoard,
-  useUpdateTask,
-  useWorkspace,
-  workspaceKey,
-} from "@/hooks/use-workspace";
+  parseBoardViewParams,
+  pruneBoardViewParams,
+  serializeBoardViewParams,
+  useBoardViewParams,
+  type BoardViewParams,
+} from "@/lib/board-view-params";
+import { useAppStore, selectBoardView } from "@/stores/app-store";
 import { isPersonalBoard } from "@/types/board";
 import type { Task, TaskStatus } from "@/types/task";
+import { useSearchDraft } from "@/components/boards/use-search-draft";
 
 const KanbanBoard = lazy(() =>
   import("@/components/kanban/kanban-board").then((module) => ({ default: module.KanbanBoard })),
 );
+const NewTaskForm = lazy(() =>
+  import("@/components/kanban/new-task-form").then((module) => ({
+    default: module.NewTaskForm,
+  })),
+);
+const TaskActionsDrawer = lazy(() =>
+  import("@/components/kanban/task-actions-drawer").then((module) => ({
+    default: module.TaskActionsDrawer,
+  })),
+);
 
-interface PendingMove {
-  taskId: string;
-  status: TaskStatus;
-  index: number;
-}
+/** Direct-import prefetchers: warm the modal chunk on hover/focus intent. */
+const prefetchNewTaskForm = (): void => {
+  void import("@/components/kanban/new-task-form");
+};
+const prefetchTaskActionsDrawer = (): void => {
+  void import("@/components/kanban/task-actions-drawer");
+};
 
-function applyPendingMove(tasks: Task[], move: PendingMove | null): Task[] {
-  if (!move) return tasks;
-  const task = tasks.find((item) => item.id === move.taskId);
-  if (!task || task.status === move.status) return tasks;
-
-  const rest = tasks.filter((item) => item.id !== move.taskId);
-  const destination = rest.filter((item) => item.status === move.status);
-  const moved: Task = { ...task, status: move.status };
-  const insertAt = Math.max(0, Math.min(move.index, destination.length));
-
-  if (insertAt >= destination.length) {
-    const last = destination[destination.length - 1];
-    if (!last) return [...rest, moved];
-    const lastIndex = rest.findIndex((item) => item.id === last.id);
-    return [...rest.slice(0, lastIndex + 1), moved, ...rest.slice(lastIndex + 1)];
-  }
-
-  const anchor = destination[insertAt];
-  if (!anchor) return [...rest, moved];
-  const anchorIndex = rest.findIndex((item) => item.id === anchor.id);
-  return [...rest.slice(0, anchorIndex), moved, ...rest.slice(anchorIndex)];
-}
+type ViewPreset = "all" | "mine" | "week" | "urgent";
 
 export default function BoardPage() {
   const params = useParams<{ boardId: string }>();
-  const router = useRouter();
   const boardId = params.boardId;
+  // Remount on board change so mobile column, drawer and form state reset.
+  return <BoardView key={boardId} boardId={boardId} />;
+}
+
+function BoardView({ boardId }: { boardId: string }) {
+  const router = useRouter();
+  const navigate = useNavigate();
+  const location = useLocation();
   const { boards, tasks: workspaceTasks, labels, members, currentUser } = useWorkspace();
   const board = boards.find((item) => item.id === boardId);
   const isPersonal = board ? isPersonalBoard(board) : false;
   // Personal boards have a single owner, so every member-facing control only
   // ever receives the current user. Collaborative boards keep the full list.
-  const boardMembers = isPersonal ? [currentUser] : members;
+  const boardMembers = useMemo(
+    () => (isPersonal ? [currentUser] : members),
+    [currentUser, isPersonal, members],
+  );
   const boardTasks = useMemo(
     () => workspaceTasks.filter((task) => task.boardId === boardId),
     [boardId, workspaceTasks],
   );
+  const tasksWithOverlays = useTaskOverlays(boardTasks, members);
 
-  const [view, setView] = useState<BoardView | null>(null);
-  const [filters, setFilters] = useState<BoardFilters>(EMPTY_BOARD_FILTERS);
-  const [search, setSearch] = useState("");
-  const [sort, setSort] = useState<SortKey>("default");
-  const [group, setGroup] = useState<GroupKey>("status");
+  const { params: urlParams } = useBoardViewParams();
+  const [routeSearchParams, setSearchParams] = useSearchParams();
+  // Merge against the live URL, not a render snapshot: a debounced search
+  // commit and a quick view/filter click must not clobber each other.
+  const setParams = useCallback(
+    (next: Partial<BoardViewParams>) => {
+      const current = new URLSearchParams(window.location.search);
+      setSearchParams(serializeBoardViewParams({ ...parseBoardViewParams(current), ...next }), {
+        replace: true,
+      });
+    },
+    [setSearchParams],
+  );
+  const hasViewParam = routeSearchParams.has("view");
+  const storedView = useAppStore(selectBoardView(boardId));
+  const currentView: BoardView = hasViewParam ? urlParams.view : (storedView ?? urlParams.view);
+  const search = useSearchDraft(urlParams.search, (value) => setParams({ search: value }));
+
   const [mobileStatus, setMobileStatus] = useState<TaskStatus>("backlog");
   const [newTaskOpen, setNewTaskOpen] = useState(false);
   const [newTaskStatus, setNewTaskStatus] = useState<TaskStatus>("todo");
   const [actionsTaskId, setActionsTaskId] = useState<string | null>(null);
-  const [pendingMove, setPendingMove] = useState<PendingMove | null>(null);
   const isDesktop = useMediaQuery("(min-width: 1024px)");
-  const queryClient = useQueryClient();
   const { can } = usePermissions();
   const canCreateTask = can(ACTIONS.taskCreate, { boardId });
   const canDeleteTask = can(ACTIONS.taskDelete, { boardId });
@@ -118,36 +125,76 @@ export default function BoardPage() {
       isAssignee: task.assignees.some((assignee) => assignee.id === currentUser.id),
     });
 
-  const createTask = useCreateTask();
-  const updateTask = useUpdateTask();
+  const { moveTask, patchTask, setAssignees, createTaskWithDetails } = useTaskMutations();
   const deleteTask = useDeleteTask();
-  const addChecklistItem = useAddChecklistItem();
-  const setTaskLabels = useSetTaskLabels();
-  const setTaskAssignees = useSetTaskAssignees();
   const updateBoard = useUpdateBoard();
 
-  const currentView: BoardView = view ?? "board";
-  const movedTasks = useMemo(
-    () => applyPendingMove(boardTasks, pendingMove),
-    [boardTasks, pendingMove],
+  // Stale deep-link filters: drop member/label ids that no longer exist.
+  const pruneContext = useMemo(
+    () => ({
+      memberIds: boardMembers.map((member) => member.id),
+      labelIds: labels.map((label) => label.id),
+    }),
+    [boardMembers, labels],
   );
+  const prunedParams = useMemo(
+    () => pruneBoardViewParams(urlParams, pruneContext),
+    [pruneContext, urlParams],
+  );
+  useEffect(() => {
+    if (prunedParams !== urlParams) setParams({ filters: prunedParams.filters });
+  }, [prunedParams, setParams, urlParams]);
+
   const visibleTasks = useMemo(
-    () => sortTasks(filterTasks(movedTasks, filters, search), sort),
-    [filters, movedTasks, search, sort],
+    () =>
+      sortTasks(
+        filterTasks(tasksWithOverlays, urlParams.filters, urlParams.search),
+        urlParams.sort,
+      ),
+    [tasksWithOverlays, urlParams.filters, urlParams.search, urlParams.sort],
   );
-  const isFiltered = hasActiveFilters(filters, search);
+  const isFiltered = hasActiveFilters(urlParams.filters, urlParams.search);
   const showEmptyResults = visibleTasks.length === 0 && isFiltered;
   const actionsTask = actionsTaskId
-    ? (movedTasks.find((task) => task.id === actionsTaskId) ?? null)
+    ? (tasksWithOverlays.find((task) => task.id === actionsTaskId) ?? null)
     : null;
+  // Carry the board's filters into the task route so browser Back (and the
+  // task page's own back link) restores the same view.
+  const boardHref = `/boards/${boardId}${location.search}`;
+
+  function changeView(next: BoardView) {
+    setParams({ view: next });
+    useAppStore.getState().setBoardView(boardId, next);
+  }
 
   function resetFilters() {
-    setFilters({ ...EMPTY_BOARD_FILTERS });
-    setSearch("");
+    search.commit("");
+    setParams({ filters: { ...EMPTY_BOARD_FILTERS } });
+  }
+
+  function applyPreset(preset: ViewPreset) {
+    if (preset === "all") {
+      search.commit("");
+      setParams({ filters: { ...EMPTY_BOARD_FILTERS } });
+      return;
+    }
+    if (preset === "mine") {
+      search.commit("");
+      setParams({ filters: { ...EMPTY_BOARD_FILTERS, assignees: [currentUser.id] } });
+      return;
+    }
+    if (preset === "week") {
+      search.commit("");
+      setParams({ filters: { ...EMPTY_BOARD_FILTERS, due: "week" } });
+      return;
+    }
+    search.commit("");
+    setParams({ filters: { ...EMPTY_BOARD_FILTERS, priorities: ["urgent"] } });
   }
 
   function openNewTask(status?: TaskStatus) {
     if (!canCreateTask) return;
+    prefetchNewTaskForm();
     setNewTaskStatus(status ?? "todo");
     setNewTaskOpen(true);
   }
@@ -155,7 +202,7 @@ export default function BoardPage() {
   async function handleCreateTask(values: NewTaskValues) {
     if (!canCreateTask) return;
     try {
-      const { task: created } = await createTask.mutateAsync({
+      await createTaskWithDetails.mutateAsync({
         boardId,
         title: values.title,
         subtitle: values.subtitle,
@@ -163,31 +210,14 @@ export default function BoardPage() {
         status: values.status,
         priority: values.priority,
         taskType: values.taskType,
-        pullRequestUrl: values.pullRequestUrl || undefined,
-        dueAt: values.dueDate ? values.dueDate + "T12:00:00.000Z" : null,
+        pullRequestUrl: values.pullRequestUrl,
+        dueAt: values.dueDate || null,
+        labelIds: values.labelIds,
+        assigneeIds: values.assigneeIds,
+        checklistLabels: values.checklist
+          .map((item) => item.label.trim())
+          .filter((label) => label.length > 0),
       });
-
-      const memberMap = new Map(members.map((member) => [member.id, member]));
-      const createdTask = mapTask(created, memberMap);
-      queryClient.setQueryData<WorkspaceData>([...workspaceKey, currentUser.id], (current) =>
-        current
-          ? {
-              ...current,
-              tasks: [...current.tasks.filter((task) => task.id !== createdTask.id), createdTask],
-            }
-          : current,
-      );
-
-      for (const item of values.checklist) {
-        await addChecklistItem.mutateAsync({ taskId: created.id, label: item.label });
-      }
-      if (values.labelIds.length > 0) {
-        await setTaskLabels.mutateAsync({ taskId: created.id, labelIds: values.labelIds });
-      }
-      if (values.assigneeIds.length > 0) {
-        await setTaskAssignees.mutateAsync({ taskId: created.id, userIds: values.assigneeIds });
-      }
-
       toast.success("Task created");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not create the task");
@@ -195,53 +225,27 @@ export default function BoardPage() {
   }
 
   function handleMoveTask(taskId: string, status: TaskStatus, index: number) {
-    const task = movedTasks.find((item) => item.id === taskId);
+    const task = tasksWithOverlays.find((item) => item.id === taskId);
     if (!task || !canMoveTask(task)) return;
-    setPendingMove({ taskId, status, index });
-    updateTask.mutate(
-      { id: taskId, input: { status } },
-      {
-        onError: (error) => {
-          setPendingMove(null);
-          toast.error(error instanceof Error ? error.message : "Could not move the task");
-        },
-        onSuccess: async () => {
-          // Keep the optimistic move until the refreshed workspace actually
-          // contains the new status, otherwise the card briefly snaps back.
-          await queryClient.invalidateQueries({ queryKey: workspaceKey });
-          setPendingMove(null);
-        },
-      },
-    );
+    if (task.status === status) return;
+    moveTask(taskId, status, index);
   }
 
   function handleUpdateTask(taskId: string, changes: TaskChanges) {
-    if (changes.status) {
-      updateTask.mutate(
-        { id: taskId, input: { status: changes.status } },
-        { onError: () => toast.error("Could not update the task") },
-      );
-    }
+    if (changes.status) moveTask(taskId, changes.status);
     if (changes.priority) {
-      updateTask.mutate(
-        { id: taskId, input: { priority: changes.priority } },
-        { onError: () => toast.error("Could not update the task") },
-      );
+      patchTask(taskId, { priority: changes.priority }, { priority: changes.priority });
     }
-    if (changes.assigneeIds) {
-      setTaskAssignees.mutate(
-        { taskId, userIds: changes.assigneeIds },
-        { onError: () => toast.error("Could not update assignees") },
-      );
-    }
+    if (changes.assigneeIds) setAssignees(taskId, changes.assigneeIds);
   }
 
   function openTaskActions(task: Task) {
     if (canUpdateTask(task)) {
+      prefetchTaskActionsDrawer();
       setActionsTaskId(task.id);
       return;
     }
-    router.push(`/boards/${boardId}/tasks/${task.id}`);
+    navigate(`/boards/${boardId}/tasks/${task.id}`, { state: { boardHref } });
   }
 
   function handleDeleteTask(taskId: string) {
@@ -279,27 +283,16 @@ export default function BoardPage() {
     }
   }
 
-  function handleViewPreset(preset: "all" | "mine" | "week" | "urgent") {
-    if (preset === "all") {
-      resetFilters();
+  function handleSearchChange(next: string) {
+    if (next === "") {
+      search.commit("");
       return;
     }
-    if (preset === "mine") {
-      setFilters({ ...EMPTY_BOARD_FILTERS, assignees: [currentUser.id] });
-      setSearch("");
-      return;
-    }
-    if (preset === "week") {
-      setFilters({ ...EMPTY_BOARD_FILTERS, due: "week" });
-      setSearch("");
-      return;
-    }
-    setFilters({ ...EMPTY_BOARD_FILTERS, priorities: ["urgent"] });
-    setSearch("");
+    search.setValue(next);
   }
 
   function handleColumnSort(nextSort: "priority" | "due") {
-    setSort(nextSort);
+    setParams({ sort: nextSort });
   }
 
   if (!board) {
@@ -323,8 +316,8 @@ export default function BoardPage() {
         icon={SearchX}
         title="No tasks match"
         description={
-          search
-            ? `Nothing matches "${search}". Try a different search or clear the filters.`
+          urlParams.search
+            ? `Nothing matches "${urlParams.search}". Try a different search or clear the filters.`
             : "No tasks match the current filters. Clear them to see the whole board."
         }
         actionLabel="Clear filters"
@@ -339,11 +332,11 @@ export default function BoardPage() {
       <MobileToolbar
         board={board}
         view={currentView}
-        onViewChange={setView}
-        search={search}
-        onSearchChange={setSearch}
-        filters={filters}
-        onFiltersChange={setFilters}
+        onViewChange={changeView}
+        search={search.value}
+        onSearchChange={handleSearchChange}
+        filters={urlParams.filters}
+        onFiltersChange={(filters) => setParams({ filters })}
         members={boardMembers}
         labels={labels}
       />
@@ -352,25 +345,26 @@ export default function BoardPage() {
         <BoardHeader
           board={board}
           view={currentView}
-          onViewChange={setView}
+          onViewChange={changeView}
           onBoardAction={handleBoardAction}
           onShare={handleShare}
-          onViewPreset={handleViewPreset}
+          onViewPreset={applyPreset}
           canManageBoard={canManageBoard}
           canManageMembers={!isPersonal && canManageMembers}
           actions={
             <BoardToolbar
-              search={search}
-              onSearchChange={setSearch}
-              filters={filters}
-              onFiltersChange={setFilters}
-              sort={sort}
-              onSortChange={setSort}
-              group={group}
-              onGroupChange={setGroup}
+              search={search.value}
+              onSearchChange={handleSearchChange}
+              filters={urlParams.filters}
+              onFiltersChange={(filters) => setParams({ filters })}
+              sort={urlParams.sort}
+              onSortChange={(sort) => setParams({ sort })}
+              group={urlParams.group}
+              onGroupChange={(group) => setParams({ group })}
               members={boardMembers}
               labels={labels}
               onNewTask={canCreateTask ? () => openNewTask() : undefined}
+              onNewTaskIntent={prefetchNewTaskForm}
               canCreate={canCreateTask}
             />
           }
@@ -387,7 +381,10 @@ export default function BoardPage() {
                   tasks={visibleTasks}
                   onMoveTask={handleMoveTask}
                   onNewTask={openNewTask}
+                  onNewTaskIntent={prefetchNewTaskForm}
                   onActions={openTaskActions}
+                  onActionsIntent={prefetchTaskActionsDrawer}
+                  boardHref={boardHref}
                   onSort={handleColumnSort}
                   canQuickAdd={canCreateTask}
                   canDragTask={(task) => canMoveTask(task)}
@@ -401,8 +398,10 @@ export default function BoardPage() {
               <ListView
                 tasks={visibleTasks}
                 boardId={boardId}
-                group={group}
+                group={urlParams.group}
                 onActions={openTaskActions}
+                onActionsIntent={prefetchTaskActionsDrawer}
+                boardHref={boardHref}
               />
             </div>
           )
@@ -420,49 +419,60 @@ export default function BoardPage() {
               activeStatus={mobileStatus}
               onActiveStatusChange={setMobileStatus}
               onActions={openTaskActions}
+              onActionsIntent={prefetchTaskActionsDrawer}
               onNewTask={canCreateTask ? openNewTask : undefined}
+              onNewTaskIntent={prefetchNewTaskForm}
+              boardHref={boardHref}
             />
           ) : (
             <ListView
               tasks={visibleTasks}
               boardId={boardId}
-              group={group}
+              group={urlParams.group}
               onActions={openTaskActions}
+              onActionsIntent={prefetchTaskActionsDrawer}
+              boardHref={boardHref}
             />
           )
         ) : null}
       </div>
 
-      {canCreateTask ? <MobileFab onClick={() => openNewTask(mobileStatus)} /> : null}
-
       {canCreateTask ? (
-        <NewTaskForm
-          open={newTaskOpen}
-          onOpenChange={setNewTaskOpen}
-          defaultStatus={newTaskStatus}
-          boardId={boardId}
-          members={boardMembers}
-          currentUser={currentUser}
-          canAssignOthers={canAssignOthers}
-          labels={labels}
-          onCreateTask={handleCreateTask}
-        />
+        <MobileFab onClick={() => openNewTask(mobileStatus)} onIntent={prefetchNewTaskForm} />
+      ) : null}
+
+      {canCreateTask && newTaskOpen ? (
+        <Suspense fallback={null}>
+          <NewTaskForm
+            open
+            onOpenChange={setNewTaskOpen}
+            defaultStatus={newTaskStatus}
+            boardId={boardId}
+            members={boardMembers}
+            currentUser={currentUser}
+            canAssignOthers={canAssignOthers}
+            labels={labels}
+            onCreateTask={handleCreateTask}
+          />
+        </Suspense>
       ) : null}
 
       {actionsTask ? (
-        <TaskActionsDrawer
-          task={actionsTask}
-          boardId={boardId}
-          open
-          currentUser={currentUser}
-          canDeleteTask={canDeleteTask}
-          canAssignOthers={canAssignOthers}
-          onOpenChange={(open) => {
-            if (!open) setActionsTaskId(null);
-          }}
-          onUpdateTask={handleUpdateTask}
-          onDeleteTask={handleDeleteTask}
-        />
+        <Suspense fallback={null}>
+          <TaskActionsDrawer
+            task={actionsTask}
+            boardId={boardId}
+            open
+            currentUser={currentUser}
+            canDeleteTask={canDeleteTask}
+            canAssignOthers={canAssignOthers}
+            onOpenChange={(open) => {
+              if (!open) setActionsTaskId(null);
+            }}
+            onUpdateTask={handleUpdateTask}
+            onDeleteTask={handleDeleteTask}
+          />
+        </Suspense>
       ) : null}
     </div>
   );

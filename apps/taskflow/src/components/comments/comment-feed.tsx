@@ -8,7 +8,7 @@ import {
   type CollabFeedItem,
   type CommentFilters,
 } from "@/lib/collab-utils";
-import { useCommentsUiStore } from "@/stores/comments-ui-store";
+import { useAppStore } from "@/stores/app-store";
 import type { CommentThread, TaskComment } from "@/types/collab";
 import type { Member } from "@/types/task";
 import type { PendingCommentState } from "./comments-types";
@@ -68,11 +68,11 @@ export function CommentFeed({
   onDeletePending,
   onMarkRead,
 }: CommentFeedProps) {
-  const filters = useCommentsUiStore((state) => state.filters);
-  const collapsedDateKeys = useCommentsUiStore((state) => state.collapsedDateKeys);
-  const toggleDate = useCommentsUiStore((state) => state.toggleDate);
-  const newMessagesCount = useCommentsUiStore((state) => state.newMessagesCount);
-  const setNewMessagesCount = useCommentsUiStore((state) => state.setNewMessagesCount);
+  const filters = useAppStore((state) => state.comments.filters);
+  const collapsedDateKeys = useAppStore((state) => state.comments.collapsedDateKeys);
+  const toggleDate = useAppStore((state) => state.toggleCollapsedDate);
+  const newMessagesCount = useAppStore((state) => state.comments.newMessagesCount);
+  const setNewMessagesCount = useAppStore((state) => state.setNewMessagesCount);
 
   const [manuallyUnread, setManuallyUnread] = useState<Set<string>>(new Set());
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -184,7 +184,7 @@ export function CommentFeed({
       );
       const fromOther = newComments.some((comment) => comment.authorId !== currentUser.id);
       if (!atBottomRef.current && fromOther) {
-        setNewMessagesCount(useCommentsUiStore.getState().newMessagesCount + newComments.length);
+        setNewMessagesCount(useAppStore.getState().comments.newMessagesCount + newComments.length);
       } else if (atBottomRef.current) {
         scrollToBottom();
         scheduleMarkRead();

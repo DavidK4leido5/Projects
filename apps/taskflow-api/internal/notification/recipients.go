@@ -69,15 +69,10 @@ func ResolveRecipients(events []Event, directory Directory) []Recipient {
 		people[person.UserID] = person
 	}
 
-	removed := make(map[string]bool)
-	for _, event := range events {
-		if event.Type != EventAssigneesChanged {
-			continue
-		}
-		for _, userID := range stringSlice(event.Payload, payloadRemoved) {
-			removed[userID] = true
-		}
-	}
+	// The latest assignment event wins. A user removed and then re-added
+	// within the same batch is still a current assignee and must receive the
+	// batch; only a user whose final assignment state is removed is excluded.
+	assignments := finalAssignmentState(events)
 
 	states := make(map[string]*recipientState)
 	order := make([]string, 0)
@@ -86,7 +81,10 @@ func ResolveRecipients(events []Event, directory Directory) []Recipient {
 		candidates := make([]candidate, 0, 8)
 		index := make(map[string]int, 8)
 		add := func(userID string, requireBoard, newAssignee, mentioned, parentAuthor bool) {
-			if userID == "" || userID == event.ActorID || removed[userID] {
+			if userID == "" || userID == event.ActorID {
+				return
+			}
+			if assigned, ok := assignments[userID]; ok && !assigned {
 				return
 			}
 			person, ok := people[userID]
@@ -180,6 +178,25 @@ func ResolveRecipients(events []Event, directory Directory) []Recipient {
 		})
 	}
 	return recipients
+}
+
+// finalAssignmentState folds assignment events in order so the latest state
+// for each user wins. Users absent from the map were never assigned or
+// unassigned in this batch and keep the existing recipient rules.
+func finalAssignmentState(events []Event) map[string]bool {
+	state := make(map[string]bool)
+	for _, event := range events {
+		if event.Type != EventAssigneesChanged {
+			continue
+		}
+		for _, userID := range stringSlice(event.Payload, payloadRemoved) {
+			state[userID] = false
+		}
+		for _, userID := range stringSlice(event.Payload, payloadAdded) {
+			state[userID] = true
+		}
+	}
+	return state
 }
 
 func personName(person Person) string {

@@ -115,8 +115,9 @@ func (w *Worker) handleEmailMessage(ctx context.Context, body []byte) error {
 			w.logger.Warn("discarding malformed batch email", "error", err)
 			return nil
 		}
-		if job.BatchID == "" || job.To == "" || job.TaskID == "" {
-			w.logger.Warn("discarding incomplete batch email", "batchId", job.BatchID)
+		if !validBatchEmail(job) {
+			w.logger.Warn("discarding incomplete batch email",
+				"batchId", job.BatchID, "taskId", job.TaskID, "boardId", job.BoardID)
 			return nil
 		}
 		return w.handleBatchEmail(ctx, job)
@@ -183,6 +184,13 @@ func (w *Worker) handleEmail(ctx context.Context, event model.Event) error {
 		return sendErr
 	}
 	return w.store.MarkEmail(ctx, event.ID, "sent", providerID, "")
+}
+
+// validBatchEmail reports whether a notification.batch envelope has enough
+// scope to send and log. A board invitation has no task id, so a board id is
+// accepted in its place.
+func validBatchEmail(job notification.EmailJob) bool {
+	return job.BatchID != "" && job.To != "" && (job.TaskID != "" || job.BoardID != "")
 }
 
 // handleBatchEmail sends one batched notification email. email_log is claimed

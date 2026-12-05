@@ -11,7 +11,7 @@ import {
 import { useWorkspace } from "@/hooks/use-workspace";
 import { usePermissions } from "@/hooks/use-permissions";
 import { ACTIONS } from "@/permissions/policy";
-import { useCommentsUiStore } from "@/stores/comments-ui-store";
+import { useAppStore } from "@/stores/app-store";
 import type { CreateCommentInput, TaskComment, UpdateCommentInput } from "@/types/collab";
 import type { Task } from "@/types/task";
 import { CommentsHeader } from "./comments-header";
@@ -37,9 +37,9 @@ export function CommentsPanel({ task }: { task: Task }) {
   const deleteComment = useDeleteComment();
   const markTaskRead = useMarkTaskRead();
 
-  const setReplyTo = useCommentsUiStore((state) => state.setReplyTo);
-  const clearReply = useCommentsUiStore((state) => state.clearReply);
-  const search = useCommentsUiStore((state) => state.search);
+  const setReplyTo = useAppStore((state) => state.setReplyTo);
+  const clearReply = useAppStore((state) => state.clearReply);
+  const search = useAppStore((state) => state.comments.search);
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [editing, setEditing] = useState<TaskComment | null>(null);
@@ -225,7 +225,7 @@ export function CommentsPanel({ task }: { task: Task }) {
         currentUserId={currentUser.id}
         searchOpen={searchOpen}
         onToggleSearch={() => setSearchOpen((open) => !open)}
-        onClose={() => useCommentsUiStore.getState().close()}
+        onClose={() => useAppStore.getState().closeComments()}
       />
 
       <CommentFeed

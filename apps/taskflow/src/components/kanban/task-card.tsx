@@ -16,8 +16,8 @@ import { PriorityBadge } from "@/components/shared/priority-badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { dueTone, formatDueDate, getChecklistCount, getTaskProgress } from "@/lib/task-utils";
-import { useTaskPermissions } from "@/hooks/use-task-permissions";
-import { useCommentsUiStore } from "@/stores/comments-ui-store";
+import { useCanViewComments } from "@/hooks/use-task-permissions";
+import { useAppStore } from "@/stores/app-store";
 import type { Task } from "@/types/task";
 
 interface TaskCardProps {
@@ -25,6 +25,10 @@ interface TaskCardProps {
   boardId: string;
   /** Opens the task actions drawer. */
   onActions: (task: Task) => void;
+  /** Prefetches the task-actions drawer chunk on hover/focus. */
+  onActionsIntent?: () => void;
+  /** Board URL (with filters) carried into the task route so Back restores it. */
+  boardHref?: string;
   dragging?: boolean;
   overlay?: boolean;
   className?: string;
@@ -34,6 +38,8 @@ export function TaskCard({
   task,
   boardId,
   onActions,
+  onActionsIntent,
+  boardHref,
   dragging,
   overlay,
   className,
@@ -42,11 +48,12 @@ export function TaskCard({
   const progress = getTaskProgress(task.checklist);
   const tone = dueTone(task);
   const isDone = task.status === "done";
-  const openComments = useCommentsUiStore((state) => state.open);
+  const openComments = useAppStore((state) => state.openComments);
   // Personal boards have no comment surfaces at all; the task page and the
   // drawer read the same policy so there is one source of truth.
-  const { canViewComments } = useTaskPermissions(task, boardId);
+  const canViewComments = useCanViewComments(boardId);
   const href = `/boards/${boardId}/tasks/${task.id}`;
+  const linkState = boardHref ? { boardHref } : undefined;
   const labels = Array.from(new Map(task.labels.map((label) => [label.id, label])).values());
 
   return (
@@ -70,6 +77,7 @@ export function TaskCard({
       <div className="flex items-start gap-1">
         <Link
           href={href}
+          state={linkState}
           className="min-w-0 flex-1 rounded-sm outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-ring/60"
           aria-label={`Open task: ${task.title}`}
         >
@@ -96,6 +104,8 @@ export function TaskCard({
           size="icon-xs"
           aria-label={`Actions for ${task.title}`}
           onClick={() => onActions(task)}
+          onPointerEnter={onActionsIntent}
+          onFocus={onActionsIntent}
           className="relative z-10 -mr-1.5 -mt-1 shrink-0 text-muted-foreground opacity-0 transition-opacity group-focus-within/card:opacity-100 group-hover/card:opacity-100 max-lg:opacity-100"
         >
           <MoreHorizontal />
@@ -209,6 +219,8 @@ interface SortableTaskCardProps {
   task: Task;
   boardId: string;
   onActions: (task: Task) => void;
+  onActionsIntent?: () => void;
+  boardHref?: string;
   canDrag?: boolean;
 }
 
@@ -216,6 +228,8 @@ export function SortableTaskCard({
   task,
   boardId,
   onActions,
+  onActionsIntent,
+  boardHref,
   canDrag = true,
 }: SortableTaskCardProps) {
   const {
@@ -243,7 +257,14 @@ export function SortableTaskCard({
           canDrag ? "cursor-grab active:cursor-grabbing" : "cursor-default",
         )}
       >
-        <TaskCard task={task} boardId={boardId} onActions={onActions} dragging={isDragging} />
+        <TaskCard
+          task={task}
+          boardId={boardId}
+          onActions={onActions}
+          onActionsIntent={onActionsIntent}
+          boardHref={boardHref}
+          dragging={isDragging}
+        />
       </div>
     </div>
   );

@@ -49,7 +49,7 @@ returns trigger
 language plpgsql
 security definer
 set search_path = taskflow, public
-as $
+as $$
 begin
   insert into taskflow.profiles (user_id, email, name)
   values (
@@ -65,7 +65,7 @@ begin
 
   return new;
 end;
-$;
+$$;
 
 -- New auth users must use the uppercase role vocabulary.
 create or replace function taskflow.handle_new_auth_user()
@@ -73,7 +73,7 @@ returns trigger
 language plpgsql
 security definer
 set search_path = taskflow, public
-as $
+as $$
 begin
   insert into taskflow.profiles (user_id, email, name)
   values (
@@ -89,7 +89,7 @@ begin
 
   return new;
 end;
-$;
+$$;
 
 -- ---------------------------------------------------------------------------
 -- Board membership: membership only. The old board role is removed after

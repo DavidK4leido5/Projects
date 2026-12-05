@@ -49,11 +49,11 @@ import { useNotificationUnreadCount } from "@/hooks/use-notifications";
 import { useWorkspace } from "@/hooks/use-workspace";
 import { usePermissions } from "@/hooks/use-permissions";
 import { ACTIONS } from "@/permissions/policy";
-import { supabase } from "@/lib/supabase";
+import { signOut } from "@/stores/session-store";
 import { getAvatarGradient, getInitials } from "@/lib/task-utils";
 import { tintStyles } from "@/lib/tone-styles";
 import { cn } from "@/lib/utils";
-import { useCommandMenu } from "./command-menu";
+import { useAppStore } from "@/stores/app-store";
 import { ThemeToggle } from "./theme-toggle";
 
 const workspace = { name: "Taskflow", label: "Northstar Studio" };
@@ -100,7 +100,7 @@ function SidebarNavItem({ href, label, icon: Icon, active, badge }: SidebarNavIt
 export function AppSidebar() {
   const pathname = usePathname();
   const router = useRouter();
-  const { setOpen: setCommandOpen } = useCommandMenu();
+  const openCommandPalette = useAppStore((state) => state.openCommandPalette);
   const { boards, currentUser, members } = useWorkspace();
   const { can, isAdmin } = usePermissions();
   const unreadCount = useNotificationUnreadCount();
@@ -162,7 +162,7 @@ export function AppSidebar() {
             <SidebarMenuItem>
               <button
                 type="button"
-                onClick={() => setCommandOpen(true)}
+                onClick={() => openCommandPalette()}
                 aria-label="Search boards and pages"
                 className="flex h-8 w-full items-center gap-2 rounded-lg border border-transparent px-2 text-[13px] text-muted-foreground transition-colors hover:bg-black/[0.035] hover:text-foreground group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0 dark:hover:bg-white/[0.05]"
               >
@@ -242,7 +242,7 @@ export function AppSidebar() {
                         <span
                           className={cn(
                             "size-1.5 shrink-0 rounded-full",
-                            tintStyles[board.tint].dot,
+                            (tintStyles[board.tint] ?? tintStyles.violet).dot,
                           )}
                           aria-hidden="true"
                         />
@@ -396,7 +396,7 @@ export function AppSidebar() {
                 {/* INTEGRATION: replace with the real sign-out action. */}
                 <DropdownMenuItem
                   variant="destructive"
-                  onClick={() => void supabase.auth.signOut()}
+                  onClick={() => void signOut()}
                   className="h-8 gap-2 text-[13px]"
                 >
                   <LogOut aria-hidden="true" />

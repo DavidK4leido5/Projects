@@ -1,6 +1,3 @@
-import type { Session } from "@supabase/supabase-js";
-import { supabase } from "./supabase";
-import { supabaseApi } from "./supabase-api";
 import type { Role } from "@/permissions/policy";
 import type { Profile } from "@/types/collab";
 import type { TaskType } from "@/types/task";
@@ -76,15 +73,6 @@ export interface ApiTask {
   attachmentsCount: number;
 }
 
-interface ApiComment {
-  id: string;
-  taskId: string;
-  authorId: string;
-  authorEmail: string;
-  body: string;
-  createdAt: string;
-}
-
 export interface BootstrapPayload {
   boards: ApiBoard[];
   tasks: ApiTask[];
@@ -93,19 +81,21 @@ export interface BootstrapPayload {
   members?: Profile[];
 }
 
-let token: string | null = null;
-let signingOut = false;
-let backend: "rest" | "supabase" =
-  import.meta.env.VITE_DATA_MODE === "supabase" ? "supabase" : "rest";
+/**
+ * Transport credential cache. The session store is the single writer: it pushes
+ * the current Supabase access token here on every auth transition, and
+ * resetClientState clears it. Hooks must never set the token themselves.
+ */
+let accessToken: string | null = null;
 
-function shouldFallback(error: unknown): boolean {
-  return (
-    error instanceof ApiError && (error.status === 404 || error.status === 0 || error.status >= 500)
-  );
+/** Called by the session store only. */
+export function setAccessToken(token: string | null): void {
+  accessToken = token;
 }
 
-export function setAuthSession(session: Session | null) {
-  token = session?.access_token ?? null;
+/** Called by resetClientState only. */
+export function clearAccessToken(): void {
+  accessToken = null;
 }
 
 export async function apiRequest<T>(
@@ -116,7 +106,7 @@ export async function apiRequest<T>(
 }
 
 async function request<T>(path: string, options: { method?: string; body?: unknown } = {}) {
-  if (!token) throw new ApiError("Your session has expired. Sign in again.", 401);
+  if (!accessToken) throw new ApiError("Your session has expired. Sign in again.", 401);
 
   let response: Response;
   try {
@@ -125,7 +115,7 @@ async function request<T>(path: string, options: { method?: string; body?: unkno
       headers: {
         Accept: "application/json",
         "Content-Type": "application/json",
-        Authorization: "Bearer " + token,
+        Authorization: "Bearer " + accessToken,
       },
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
     });
@@ -153,14 +143,6 @@ async function request<T>(path: string, options: { method?: string; body?: unkno
           ? body.error
           : `The Taskflow API returned HTTP ${response.status}.`;
     const code = body && typeof body.code === "string" ? body.code : undefined;
-
-    if (response.status === 401 && !signingOut) {
-      signingOut = true;
-      void supabase.auth.signOut().finally(() => {
-        signingOut = false;
-      });
-    }
-
     throw new ApiError(message, response.status, code);
   }
 
@@ -168,17 +150,10 @@ async function request<T>(path: string, options: { method?: string; body?: unkno
 }
 
 export const taskflowApi = {
-  async bootstrap() {
-    if (backend === "supabase") return supabaseApi.bootstrap();
-    try {
-      return await request<BootstrapPayload>("/api/bootstrap");
-    } catch (error) {
-      if (!shouldFallback(error)) throw error;
-      backend = "supabase";
-      return supabaseApi.bootstrap();
-    }
+  bootstrap() {
+    return request<BootstrapPayload>("/api/bootstrap");
   },
-  async createBoard(input: {
+  createBoard(input: {
     name: string;
     description?: string;
     kind: string;
@@ -187,10 +162,9 @@ export const taskflowApi = {
     pinned?: boolean;
     archived?: boolean;
   }) {
-    if (backend === "supabase") return supabaseApi.createBoard(input);
     return request<{ board: ApiBoard }>("/api/boards", { method: "POST", body: input });
   },
-  async updateBoard(
+  updateBoard(
     id: string,
     input: Partial<{
       name: string;
@@ -202,17 +176,15 @@ export const taskflowApi = {
       archived: boolean;
     }>,
   ) {
-    if (backend === "supabase") return supabaseApi.updateBoard(id, input);
     return request<{ board: ApiBoard }>(`/api/boards/${encodeURIComponent(id)}`, {
       method: "PATCH",
       body: input,
     });
   },
   async deleteBoard(id: string) {
-    if (backend === "supabase") return supabaseApi.deleteBoard(id);
     await request<void>(`/api/boards/${encodeURIComponent(id)}`, { method: "DELETE" });
   },
-  async createTask(input: {
+  createTask(input: {
     boardId: string;
     title: string;
     subtitle?: string;
@@ -223,10 +195,9 @@ export const taskflowApi = {
     pullRequestUrl?: string;
     dueAt?: string | null;
   }) {
-    if (backend === "supabase") return supabaseApi.createTask(input);
     return request<{ task: ApiTask }>("/api/tasks", { method: "POST", body: input });
   },
-  async updateTask(
+  updateTask(
     id: string,
     input: Partial<{
       boardId: string;
@@ -240,31 +211,27 @@ export const taskflowApi = {
       dueAt: string | null;
     }>,
   ) {
-    if (backend === "supabase") return supabaseApi.updateTask(id, input);
     return request<{ task: ApiTask }>(`/api/tasks/${encodeURIComponent(id)}`, {
       method: "PATCH",
       body: input,
     });
   },
   async deleteTask(id: string) {
-    if (backend === "supabase") return supabaseApi.deleteTask(id);
     await request<void>(`/api/tasks/${encodeURIComponent(id)}`, { method: "DELETE" });
   },
-  async setTaskLabels(id: string, labelIds: string[]) {
-    if (backend === "supabase") return supabaseApi.setTaskLabels(id, labelIds);
+  setTaskLabels(id: string, labelIds: string[]) {
     return request<{ task: ApiTask }>(`/api/tasks/${encodeURIComponent(id)}/labels`, {
       method: "PATCH",
       body: { labelIds },
     });
   },
-  async setTaskAssignees(id: string, userIds: string[]) {
-    if (backend === "supabase") return supabaseApi.setTaskAssignees(id, userIds);
+  setTaskAssignees(id: string, userIds: string[]) {
     return request<{ task: ApiTask }>(`/api/tasks/${encodeURIComponent(id)}/assignees`, {
       method: "PATCH",
       body: { userIds },
     });
   },
-  async addChecklistItem(taskId: string, label: string) {
+  addChecklistItem(taskId: string, label: string) {
     return request<{ item: ApiChecklistItem }>(
       `/api/tasks/${encodeURIComponent(taskId)}/checklist`,
       {
@@ -273,21 +240,19 @@ export const taskflowApi = {
       },
     );
   },
-  async updateChecklistItem(
+  updateChecklistItem(
     id: string,
     input: { label?: string; completed?: boolean; commitSha?: string },
   ) {
-    if (backend === "supabase") return supabaseApi.updateChecklistItem(id, input);
     return request<{ item: ApiChecklistItem }>(`/api/checklist/${encodeURIComponent(id)}`, {
       method: "PATCH",
       body: input,
     });
   },
   async deleteChecklistItem(id: string) {
-    if (backend === "supabase") return supabaseApi.deleteChecklistItem(id);
     await request<void>(`/api/checklist/${encodeURIComponent(id)}`, { method: "DELETE" });
   },
-  async reorderChecklist(taskId: string, ids: string[]) {
+  reorderChecklist(taskId: string, ids: string[]) {
     return request<{ task: ApiTask }>(
       `/api/tasks/${encodeURIComponent(taskId)}/checklist/reorder`,
       {
@@ -296,20 +261,4 @@ export const taskflowApi = {
       },
     );
   },
-  async listComments(taskId: string) {
-    if (backend === "supabase") return supabaseApi.listComments(taskId);
-    return request<{ comments: ApiComment[] }>(`/api/tasks/${encodeURIComponent(taskId)}/comments`);
-  },
-  async createComment(taskId: string, body: string) {
-    if (backend === "supabase") return supabaseApi.createComment(taskId, body);
-    return request<{ comment: ApiComment }>(`/api/tasks/${encodeURIComponent(taskId)}/comments`, {
-      method: "POST",
-      body: { body },
-    });
-  },
 };
-
-export async function getAccessToken(): Promise<string | null> {
-  const { data } = await supabase.auth.getSession();
-  return data.session?.access_token ?? null;
-}
