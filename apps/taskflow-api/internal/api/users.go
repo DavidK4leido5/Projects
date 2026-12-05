@@ -152,25 +152,6 @@ func (a *API) patchUser(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"user": profile})
 }
 
-func (a *API) purgeUsers(w http.ResponseWriter, r *http.Request) {
-	actor := currentUser(r)
-	if actor.Role != permissions.RoleAdmin || actor.Email != "demo@taskflow.local" {
-		writeError(w, http.StatusForbidden, "demo admin only")
-		return
-	}
-	if r.Header.Get("X-Taskflow-Maintenance") != "purge-demo-only" {
-		writeError(w, http.StatusForbidden, "maintenance confirmation required")
-		return
-	}
-	count, err := a.store.PurgeUsersExcept(r.Context(), "demo@taskflow.local")
-	if err != nil {
-		a.logger.Error("purge users", "error", err)
-		writeError(w, http.StatusInternalServerError, "could not purge users")
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"deleted": count})
-}
-
 func (a *API) deleteUser(w http.ResponseWriter, r *http.Request) {
 	actor := currentUser(r)
 	if !a.authorizeGlobal(w, actor, permissions.ActionUserManage, permissions.Resource{}) {

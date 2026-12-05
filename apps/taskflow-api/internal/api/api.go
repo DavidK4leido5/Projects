@@ -38,7 +38,6 @@ func (a *API) Router() http.Handler {
 	mux.Handle("POST /api/users", a.requireUser(http.HandlerFunc(a.createUser)))
 	mux.Handle("PATCH /api/users/{id}", a.requireUser(http.HandlerFunc(a.patchUser)))
 	mux.Handle("DELETE /api/users/{id}", a.requireUser(http.HandlerFunc(a.deleteUser)))
-	mux.Handle("POST /api/admin/purge-users", a.requireUser(http.HandlerFunc(a.purgeUsers)))
 	mux.Handle("PUT /api/users/{id}/boards", a.requireUser(http.HandlerFunc(a.replaceUserBoards)))
 	mux.Handle("GET /api/audit", a.requireUser(http.HandlerFunc(a.listAudit)))
 	mux.Handle("GET /api/bootstrap", a.requireUser(http.HandlerFunc(a.bootstrap)))
