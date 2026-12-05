@@ -2,7 +2,6 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { NotificationFilter } from "@/types/notification";
 import type { UserQuery } from "./collab-api";
 import {
-  boardMembersQueryOptions,
   queryKeys,
   taskAttachmentsQueryOptions,
   threadQueryOptions,
@@ -146,17 +145,14 @@ async function prefetchIntent(
       return;
     }
     case "board": {
+      // Board members are not prefetched: personal boards reject the members
+      // endpoint, so speculative warming produced 403s for ordinary navigation.
+      // The board page owns the query and disables it for personal boards.
       await queryClient.prefetchQuery(workspaceQueryOptions(userId));
-      if (intent.boardId) {
-        await queryClient.prefetchQuery(boardMembersQueryOptions(intent.boardId, userId));
-      }
       return;
     }
     case "task": {
       await queryClient.prefetchQuery(workspaceQueryOptions(userId));
-      if (intent.boardId) {
-        await queryClient.prefetchQuery(boardMembersQueryOptions(intent.boardId, userId));
-      }
       if (intent.taskId) {
         await queryClient.prefetchQuery(threadQueryOptions(intent.taskId, userId));
         await queryClient.prefetchQuery(taskAttachmentsQueryOptions(intent.taskId, userId));
@@ -206,14 +202,10 @@ export function prefetchQueryKeys(intent: RoutePrefetchIntent): ReadonlyArray<re
     case "profile":
       return [queryKeys.workspace(userId)];
     case "board":
-      return [
-        queryKeys.workspace(userId),
-        ...(intent.boardId ? [queryKeys.boardMembers(intent.boardId, userId)] : []),
-      ];
+      return [queryKeys.workspace(userId)];
     case "task":
       return [
         queryKeys.workspace(userId),
-        ...(intent.boardId ? [queryKeys.boardMembers(intent.boardId, userId)] : []),
         ...(intent.taskId
           ? [
               queryKeys.thread(intent.taskId, userId),

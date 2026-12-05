@@ -17,23 +17,29 @@ let lastNotice = "";
 let lastNoticeAt = 0;
 const NOTICE_DEDUPE_MS = 1500;
 
-function notifyAccessError(error: unknown): void {
-  if (!(error instanceof ApiError)) return;
+function handleUnauthorized(): void {
+  // Auth ownership lives in the session store. The lazy import keeps the
+  // query layer free of a Supabase/React cycle.
+  void import("@/stores/session-store")
+    .then(({ handleUnauthorized }) => handleUnauthorized())
+    .catch(() => {});
+}
 
+/** Background reads render their own inline errors; they never toast. */
+function notifyQueryError(error: unknown): void {
+  if (error instanceof ApiError && error.status === 401) handleUnauthorized();
+}
+
+/**
+ * A mutation is a direct user action, so a permission failure deserves one
+ * toast. The dedupe window stops React Query retries from stacking copies.
+ */
+function notifyMutationError(error: unknown): void {
+  if (!(error instanceof ApiError)) return;
   if (error.status === 401) {
-    // Auth ownership lives in the session store. The lazy import keeps the
-    // query layer free of a Supabase/React cycle.
-    void import("@/stores/session-store")
-      .then(({ handleUnauthorized }) => handleUnauthorized())
-      .catch(() => {});
+    handleUnauthorized();
     return;
   }
-
-  // Never invalidate from an error handler: a repeating 403 used to trigger a
-  // refetch loop. Just surface the failure once.
-  // 404s are rendered inline by the page/drawer that owns the resource. A
-  // global toast turns background refetches of a just-deleted task into
-  // repeated popups, so only permission failures surface here.
   if (error.status !== 403) return;
 
   const message = "You don't have permission to do that.";
@@ -45,8 +51,8 @@ function notifyAccessError(error: unknown): void {
 }
 
 export const queryClient = new QueryClient({
-  queryCache: new QueryCache({ onError: notifyAccessError }),
-  mutationCache: new MutationCache({ onError: notifyAccessError }),
+  queryCache: new QueryCache({ onError: notifyQueryError }),
+  mutationCache: new MutationCache({ onError: notifyMutationError }),
   defaultOptions: {
     queries: {
       staleTime: 30_000,
