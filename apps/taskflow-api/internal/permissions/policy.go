@@ -39,7 +39,7 @@ const (
 )
 
 var UserEditableTaskFields = []string{
-	"status", "description", "priority", "dueAt", "labels", "checklist", "attachments",
+	"status", "description", "priority", "dueAt", "labels", "checklist", "attachments", "pullRequestUrl",
 }
 
 var RoleActions = map[string][]string{

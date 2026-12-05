@@ -40,6 +40,7 @@ export function mapTask(task: ApiTask, memberMap: Map<string, Member>): Task {
     id: item.id,
     label: item.label,
     completed: item.completed,
+    commitSha: item.commitSha || undefined,
   }));
 
   const taskLabels: TaskLabel[] = (task.labels ?? []).map((label) => ({
@@ -62,6 +63,8 @@ export function mapTask(task: ApiTask, memberMap: Map<string, Member>): Task {
     description: task.description || undefined,
     status: task.status,
     priority: task.priority,
+    taskType: task.taskType ?? "generic",
+    pullRequestUrl: task.pullRequestUrl || undefined,
     assignees,
     labels: taskLabels,
     dueDate: task.dueAt ? task.dueAt.slice(0, 10) : undefined,

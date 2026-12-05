@@ -1,7 +1,8 @@
 import { CalendarDays, Check, Flag, Siren, UserMinus, UserPlus, X } from "lucide-react";
 import { Link } from "@/components/shared/app-link";
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import {
@@ -41,11 +42,26 @@ interface TaskMetadataProps {
   members: Member[];
   currentUser: Member;
   canAssignOthers: boolean;
+  canEditDeveloperFields: boolean;
+  developerFieldsDisabledReason?: string;
   variant: "sidebar" | "accordion";
   onToggleAssignee: (member: Member) => void;
   onPriorityChange: (priority: Priority) => void;
   onDueDateChange: (value?: string) => void;
   onToggleLabel: (label: TaskLabel) => void;
+  onPullRequestUrlChange: (value: string) => void;
+}
+
+const INVALID_PULL_REQUEST_URL = "Enter a full URL starting with http:// or https://.";
+
+function pullRequestUrlError(value: string): string | null {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:" ? null : INVALID_PULL_REQUEST_URL;
+  } catch {
+    return INVALID_PULL_REQUEST_URL;
+  }
 }
 
 function MetadataRow({ label, children }: { label: string; children: ReactNode }) {
@@ -332,6 +348,91 @@ function BoardLink({ board }: { board: Board }) {
   );
 }
 
+function PullRequestField({
+  pullRequestUrl,
+  canEdit,
+  disabledReason,
+  onSave,
+}: {
+  pullRequestUrl?: string;
+  canEdit: boolean;
+  disabledReason?: string;
+  onSave: (value: string) => void;
+}) {
+  const [error, setError] = useState<string | null>(null);
+  const inputId = useId();
+  const errorId = useId();
+  const hintId = useId();
+  const describedBy = error ? errorId : !canEdit && disabledReason ? hintId : undefined;
+
+  function save(input: HTMLInputElement) {
+    if (!canEdit) return;
+    const next = input.value.trim();
+    if (next === (pullRequestUrl ?? "")) {
+      input.value = next;
+      setError(null);
+      return;
+    }
+    const nextError = pullRequestUrlError(next);
+    if (nextError) {
+      setError(nextError);
+      return;
+    }
+    setError(null);
+    input.value = next;
+    onSave(next);
+  }
+
+  return (
+    <div>
+      <label htmlFor={inputId} className="text-[11px] text-muted-foreground">
+        Pull request URL
+      </label>
+      <Input
+        key={pullRequestUrl ?? ""}
+        id={inputId}
+        defaultValue={pullRequestUrl ?? ""}
+        placeholder="https://github.com/org/repo/pull/123"
+        disabled={!canEdit}
+        title={canEdit ? undefined : disabledReason}
+        spellCheck={false}
+        autoComplete="off"
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy}
+        onChange={() => setError(null)}
+        onBlur={(event) => save(event.currentTarget)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            event.currentTarget.blur();
+          }
+        }}
+        className="mt-1 h-8 font-mono text-[12px] md:h-7"
+      />
+      {error ? (
+        <p id={errorId} className="mt-1 text-[11px] text-destructive">
+          {error}
+        </p>
+      ) : !canEdit && disabledReason ? (
+        <p id={hintId} className="mt-1 text-[11px] text-muted-foreground">
+          {disabledReason}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function DevelopmentFields(props: TaskMetadataProps) {
+  return (
+    <PullRequestField
+      pullRequestUrl={props.task.pullRequestUrl}
+      canEdit={props.canEditDeveloperFields}
+      disabledReason={props.developerFieldsDisabledReason}
+      onSave={props.onPullRequestUrlChange}
+    />
+  );
+}
+
 function DetailsFields(props: TaskMetadataProps) {
   return (
     <>
@@ -387,6 +488,8 @@ function AccordionRow({
  * renders the same fields inside an accordion below the checklist.
  */
 export function TaskMetadata(props: TaskMetadataProps) {
+  const isDeveloperTask = props.task.taskType === "developer";
+
   if (props.variant === "sidebar") {
     return (
       <section aria-label="Task details" className="rounded-xl border border-border/70 bg-card p-4">
@@ -396,6 +499,16 @@ export function TaskMetadata(props: TaskMetadataProps) {
         <dl className="mt-3 space-y-2.5">
           <DetailsFields {...props} />
         </dl>
+        {isDeveloperTask ? (
+          <div className="mt-4 border-t border-border/60 pt-3">
+            <h2 className="text-[12px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Development
+            </h2>
+            <div className="mt-2">
+              <DevelopmentFields {...props} />
+            </div>
+          </div>
+        ) : null}
       </section>
     );
   }
@@ -421,6 +534,11 @@ export function TaskMetadata(props: TaskMetadataProps) {
         <AccordionRow value="due-date" title="Due date">
           <DueDateField dueDate={props.task.dueDate} onDueDateChange={props.onDueDateChange} />
         </AccordionRow>
+        {isDeveloperTask ? (
+          <AccordionRow value="development" title="Development">
+            <DevelopmentFields {...props} />
+          </AccordionRow>
+        ) : null}
         <AccordionRow value="labels" title="Labels">
           <LabelsField
             task={props.task}

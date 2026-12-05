@@ -191,6 +191,8 @@ export default function BoardPage() {
         description: values.description,
         status: values.status,
         priority: values.priority,
+        taskType: values.taskType,
+        pullRequestUrl: values.pullRequestUrl || undefined,
         dueAt: values.dueDate ? values.dueDate + "T12:00:00.000Z" : null,
       });
 
@@ -231,7 +233,12 @@ export default function BoardPage() {
           setPendingMove(null);
           toast.error(error instanceof Error ? error.message : "Could not move the task");
         },
-        onSettled: () => setPendingMove(null),
+        onSuccess: async () => {
+          // Keep the optimistic move until the refreshed workspace actually
+          // contains the new status, otherwise the card briefly snaps back.
+          await queryClient.invalidateQueries({ queryKey: workspaceKey });
+          setPendingMove(null);
+        },
       },
     );
   }

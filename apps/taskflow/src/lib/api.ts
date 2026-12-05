@@ -3,6 +3,7 @@ import { supabase } from "./supabase";
 import { supabaseApi } from "./supabase-api";
 import type { Role } from "@/permissions/policy";
 import type { Profile } from "@/types/collab";
+import type { TaskType } from "@/types/task";
 
 export const API_BASE_URL = (
   import.meta.env.VITE_API_URL?.trim() || "http://localhost:8080"
@@ -47,6 +48,7 @@ interface ApiChecklistItem {
   label: string;
   completed: boolean;
   position: number;
+  commitSha: string | null;
 }
 
 interface ApiAssignee {
@@ -62,6 +64,8 @@ export interface ApiTask {
   description: string;
   status: "backlog" | "todo" | "in_progress" | "in_review" | "done";
   priority: "low" | "medium" | "high" | "urgent";
+  taskType: TaskType;
+  pullRequestUrl: string | null;
   dueAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -215,6 +219,8 @@ export const taskflowApi = {
     description?: string;
     status: string;
     priority: string;
+    taskType: TaskType;
+    pullRequestUrl?: string;
     dueAt?: string | null;
   }) {
     if (backend === "supabase") return supabaseApi.createTask(input);
@@ -229,6 +235,8 @@ export const taskflowApi = {
       description: string;
       status: string;
       priority: string;
+      taskType: TaskType;
+      pullRequestUrl: string | null;
       dueAt: string | null;
     }>,
   ) {
@@ -265,7 +273,10 @@ export const taskflowApi = {
       },
     );
   },
-  async updateChecklistItem(id: string, input: { label?: string; completed?: boolean }) {
+  async updateChecklistItem(
+    id: string,
+    input: { label?: string; completed?: boolean; commitSha?: string },
+  ) {
     if (backend === "supabase") return supabaseApi.updateChecklistItem(id, input);
     return request<{ item: ApiChecklistItem }>(`/api/checklist/${encodeURIComponent(id)}`, {
       method: "PATCH",

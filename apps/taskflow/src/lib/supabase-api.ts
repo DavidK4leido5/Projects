@@ -1,5 +1,6 @@
 import { supabase } from "./supabase";
 import type { ApiTask, BootstrapPayload } from "./api";
+import type { TaskType } from "@/types/task";
 
 type Row = Record<string, unknown>;
 
@@ -14,6 +15,7 @@ function dbTask(row: Row): ApiTask {
         taskId: asString(item.task_id),
         label: asString(item.label),
         completed: Boolean(item.completed),
+        commitSha: item.commit_sha ? asString(item.commit_sha) : null,
         position: Number(item.position ?? 0),
       }))
     : [];
@@ -41,6 +43,8 @@ function dbTask(row: Row): ApiTask {
     description: asString(row.description),
     status: asString(row.status, "todo") as ApiTask["status"],
     priority: asString(row.priority, "medium") as ApiTask["priority"],
+    taskType: asString(row.task_type, "generic") as TaskType,
+    pullRequestUrl: row.pull_request_url ? asString(row.pull_request_url) : null,
     dueAt: row.due_at ? asString(row.due_at) : null,
     createdAt: asString(row.created_at),
     updatedAt: asString(row.updated_at),
@@ -157,6 +161,8 @@ export const supabaseApi = {
         description: input.description ?? "",
         status: input.status,
         priority: input.priority,
+        task_type: input.taskType ?? "generic",
+        pull_request_url: input.pullRequestUrl || null,
         due_at: input.dueAt ?? null,
         created_by: user.id,
         created_by_email: user.email ?? "",
@@ -175,6 +181,8 @@ export const supabaseApi = {
     if (input.description !== undefined) patch.description = input.description;
     if (input.status !== undefined) patch.status = input.status;
     if (input.priority !== undefined) patch.priority = input.priority;
+    if (input.taskType !== undefined) patch.task_type = input.taskType;
+    if (input.pullRequestUrl !== undefined) patch.pull_request_url = input.pullRequestUrl || null;
     if (input.dueAt !== undefined) patch.due_at = input.dueAt;
     const { data, error } = await supabase
       .schema("taskflow")
@@ -240,16 +248,21 @@ export const supabaseApi = {
         taskId: asString(row.task_id),
         label: asString(row.label),
         completed: Boolean(row.completed),
+        commitSha: row.commit_sha ? asString(row.commit_sha) : null,
         position: Number(row.position ?? 0),
       },
     };
   },
 
   async updateChecklistItem(id: string, input: Record<string, unknown>) {
+    const patch: Record<string, unknown> = {};
+    if (input.label !== undefined) patch.label = input.label;
+    if (input.completed !== undefined) patch.completed = input.completed;
+    if (input.commitSha !== undefined) patch.commit_sha = input.commitSha || null;
     const { data, error } = await supabase
       .schema("taskflow")
       .from("checklist_items")
-      .update(input)
+      .update(patch)
       .eq("id", id)
       .select("*")
       .single();
@@ -261,6 +274,7 @@ export const supabaseApi = {
         taskId: asString(row.task_id),
         label: asString(row.label),
         completed: Boolean(row.completed),
+        commitSha: row.commit_sha ? asString(row.commit_sha) : null,
         position: Number(row.position ?? 0),
       },
     };

@@ -16,7 +16,7 @@ import (
 
 const taskColumns = `
 	id::text, board_id::text, title, subtitle, description, status, priority,
-	due_at, notify_email,
+	due_at, notify_email, task_type, pull_request_url,
 	created_by::text, created_by_email,
 	created_at, updated_at, completed_at
 `
@@ -63,13 +63,19 @@ func (s *Store) CreateTask(ctx context.Context, task model.Task) (model.Task, er
 	}
 	defer tx.Rollback(ctx)
 
+	taskType := task.TaskType
+	if taskType == "" {
+		taskType = model.TaskTypeGeneric
+	}
 	row := tx.QueryRow(ctx, `
 		insert into taskflow.tasks
-			(board_id, title, subtitle, description, status, priority, due_at, notify_email, created_by, created_by_email)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+			(board_id, title, subtitle, description, status, priority, due_at, notify_email,
+			 task_type, pull_request_url, created_by, created_by_email)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 		returning `+taskColumns,
 		task.BoardID, task.Title, task.Subtitle, task.Description, task.Status, task.Priority,
-		task.DueAt, task.NotifyEmail, task.CreatedBy, task.CreatedByEmail,
+		task.DueAt, task.NotifyEmail, taskType, task.PullRequestURL,
+		task.CreatedBy, task.CreatedByEmail,
 	)
 	created, err := scanTask(row)
 	if err != nil {
@@ -96,16 +102,19 @@ func (s *Store) CreateTask(ctx context.Context, task model.Task) (model.Task, er
 }
 
 type TaskPatch struct {
-	BoardID     *string
-	Title       *string
-	Subtitle    *string
-	Description *string
-	Status      *string
-	Priority    *string
-	DueAt       *string
-	ClearDue    bool
-	NotifyEmail *string
-	ClearNotify bool
+	BoardID          *string
+	Title            *string
+	Subtitle         *string
+	Description      *string
+	Status           *string
+	Priority         *string
+	TaskType         *string
+	PullRequestURL   *string
+	ClearPullRequest bool
+	DueAt            *string
+	ClearDue         bool
+	NotifyEmail      *string
+	ClearNotify      bool
 }
 
 func (s *Store) UpdateTask(ctx context.Context, id, actorID, actorEmail string, patch TaskPatch) (model.Task, error) {
@@ -132,6 +141,41 @@ func (s *Store) UpdateTask(ctx context.Context, id, actorID, actorEmail string, 
 	before := taskSnapshot{
 		BoardID: existing.BoardID, Title: existing.Title, Description: existing.Description,
 		Status: existing.Status, Priority: existing.Priority, DueAt: existing.DueAt,
+	}
+
+	clearChecklist := false
+	if patch.TaskType != nil {
+		taskType := *patch.TaskType
+		if taskType != existing.TaskType && taskType == model.TaskTypeGeneric {
+			existing.PullRequestURL = nil
+			if _, err := tx.Exec(ctx, `
+				update taskflow.checklist_items
+				set commit_sha = null, completed = false
+				where task_id = $1
+			`, id); err != nil {
+				return model.Task{}, err
+			}
+			clearChecklist = true
+		}
+		existing.TaskType = taskType
+	}
+	if patch.ClearPullRequest {
+		existing.PullRequestURL = nil
+	} else if patch.PullRequestURL != nil {
+		existing.PullRequestURL = patch.PullRequestURL
+	}
+	if patch.Status != nil && developerStatusNeedsCommitSHA(existing.TaskType, *patch.Status) {
+		var missing int
+		if err := tx.QueryRow(ctx, `
+			select count(*)::int
+			from taskflow.checklist_items
+			where task_id = $1 and commit_sha is null
+		`, id).Scan(&missing); err != nil {
+			return model.Task{}, err
+		}
+		if missing > 0 {
+			return model.Task{}, ErrIncompleteDeveloperTask
+		}
 	}
 
 	if patch.BoardID != nil {
@@ -189,11 +233,13 @@ func (s *Store) UpdateTask(ctx context.Context, id, actorID, actorEmail string, 
 		set board_id = $2, title = $3, subtitle = $4, description = $5, status = $6, priority = $7,
 			due_at = $8,
 			reminder_sent_at = case when $8::timestamptz is distinct from due_at then null else reminder_sent_at end,
-			notify_email = $9, completed_at = $10, updated_at = now()
+			notify_email = $9, completed_at = $10,
+			task_type = $11, pull_request_url = $12, updated_at = now()
 		where id = $1 and deleted_at is null
 		returning `+taskColumns,
 		id, existing.BoardID, existing.Title, existing.Subtitle, existing.Description, existing.Status, existing.Priority,
 		existing.DueAt, existing.NotifyEmail, existing.CompletedAt,
+		existing.TaskType, existing.PullRequestURL,
 	)
 	updated, err := scanTask(row)
 	if err != nil {
@@ -204,6 +250,14 @@ func (s *Store) UpdateTask(ctx context.Context, id, actorID, actorEmail string, 
 		return model.Task{}, err
 	}
 	updated = withRelations[0]
+	if clearChecklist {
+		// The bulk update above is still uncommitted, so the relation load on a
+		// separate connection sees the old values. Keep the response in sync.
+		for i := range updated.Checklist {
+			updated.Checklist[i].CommitSHA = nil
+			updated.Checklist[i].Completed = false
+		}
+	}
 
 	after := taskSnapshot{
 		BoardID: updated.BoardID, Title: updated.Title, Description: updated.Description,
@@ -264,11 +318,23 @@ func scanTask(row rowScanner) (model.Task, error) {
 	var task model.Task
 	err := row.Scan(
 		&task.ID, &task.BoardID, &task.Title, &task.Subtitle, &task.Description, &task.Status, &task.Priority,
-		&task.DueAt, &task.NotifyEmail,
+		&task.DueAt, &task.NotifyEmail, &task.TaskType, &task.PullRequestURL,
 		&task.CreatedBy, &task.CreatedByEmail,
 		&task.CreatedAt, &task.UpdatedAt, &task.CompletedAt,
 	)
 	return task, err
+}
+
+const checklistColumns = `
+	id::text, task_id::text, label, completed, position, commit_sha
+`
+
+func scanChecklistItem(row rowScanner) (model.ChecklistItem, error) {
+	var item model.ChecklistItem
+	err := row.Scan(
+		&item.ID, &item.TaskID, &item.Label, &item.Completed, &item.Position, &item.CommitSHA,
+	)
+	return item, err
 }
 
 func (s *Store) enqueue(ctx context.Context, tx pgx.Tx, event model.Event) error {
@@ -289,8 +355,11 @@ func newEvent(eventType, actorID string, task model.Task) model.Event {
 }
 
 var (
-	ErrNotFound       = errors.New("task not found")
-	ErrInvalidDueDate = errors.New("dueAt must be an RFC3339 timestamp")
+	ErrNotFound                = errors.New("task not found")
+	ErrInvalidDueDate          = errors.New("dueAt must be an RFC3339 timestamp")
+	ErrNotDeveloperTask        = errors.New("task is not a developer task")
+	ErrCommitSHARequired       = errors.New("commitSha is required to complete a developer checklist item")
+	ErrIncompleteDeveloperTask = errors.New("developer task checklist items need a commitSha before in_review or done")
 )
 
 func (s *Store) Ping(ctx context.Context) error {
@@ -378,7 +447,7 @@ func (s *Store) withTaskRelations(ctx context.Context, tasks []model.Task) ([]mo
 	}
 
 	checkRows, err := s.pool.Query(ctx, `
-		select id::text, task_id::text, label, completed, position
+		select `+checklistColumns+`
 		from taskflow.checklist_items
 		where task_id = any($1::uuid[])
 		order by position, created_at
@@ -388,8 +457,8 @@ func (s *Store) withTaskRelations(ctx context.Context, tasks []model.Task) ([]mo
 	}
 	defer checkRows.Close()
 	for checkRows.Next() {
-		var item model.ChecklistItem
-		if err := checkRows.Scan(&item.ID, &item.TaskID, &item.Label, &item.Completed, &item.Position); err != nil {
+		item, err := scanChecklistItem(checkRows)
+		if err != nil {
 			return nil, err
 		}
 		if task := byID[item.TaskID]; task != nil {
@@ -764,10 +833,10 @@ func (s *Store) AddChecklistItem(ctx context.Context, taskID, label, actorID, ac
 	row := tx.QueryRow(ctx, `
 		insert into taskflow.checklist_items (task_id, label, position)
 		values ($1, $2, coalesce((select max(position) + 1 from taskflow.checklist_items where task_id = $1), 0))
-		returning id::text, task_id::text, label, completed, position
-	`, taskID, label)
-	var item model.ChecklistItem
-	if err := row.Scan(&item.ID, &item.TaskID, &item.Label, &item.Completed, &item.Position); err != nil {
+		returning `+checklistColumns,
+		taskID, label)
+	item, err := scanChecklistItem(row)
+	if err != nil {
 		return model.ChecklistItem{}, err
 	}
 	if err := s.addActivity(ctx, tx, taskID, actorID, actorEmail, "task.checklist_added",
@@ -777,34 +846,62 @@ func (s *Store) AddChecklistItem(ctx context.Context, taskID, label, actorID, ac
 	return item, tx.Commit(ctx)
 }
 
-func (s *Store) UpdateChecklistItem(ctx context.Context, id string, label *string, completed *bool, actorID, actorEmail string) (model.ChecklistItem, error) {
+type ChecklistItemPatch struct {
+	Label          *string
+	Completed      *bool
+	CommitSHA      *string
+	ClearCommitSHA bool
+}
+
+type ChecklistItemUpdate struct {
+	Item            model.ChecklistItem
+	BeforeCommitSHA *string
+}
+
+func (s *Store) UpdateChecklistItem(ctx context.Context, id string, patch ChecklistItemPatch, actorID, actorEmail string) (ChecklistItemUpdate, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return model.ChecklistItem{}, err
+		return ChecklistItemUpdate{}, err
 	}
 	defer tx.Rollback(ctx)
 
 	var before model.ChecklistItem
+	var taskType string
 	err = tx.QueryRow(ctx, `
-		select id::text, task_id::text, label, completed, position
-		from taskflow.checklist_items where id = $1 for update
-	`, id).Scan(&before.ID, &before.TaskID, &before.Label, &before.Completed, &before.Position)
+		select ci.id::text, ci.task_id::text, ci.label, ci.completed, ci.position, ci.commit_sha, t.task_type
+		from taskflow.checklist_items ci
+		join taskflow.tasks t on t.id = ci.task_id
+		where ci.id = $1
+		for update of ci
+	`, id).Scan(
+		&before.ID, &before.TaskID, &before.Label, &before.Completed, &before.Position,
+		&before.CommitSHA, &taskType,
+	)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return model.ChecklistItem{}, ErrNotFound
+		return ChecklistItemUpdate{}, ErrNotFound
 	}
 	if err != nil {
-		return model.ChecklistItem{}, err
+		return ChecklistItemUpdate{}, err
+	}
+
+	item := before
+	if patch.Label != nil {
+		item.Label = *patch.Label
+	}
+	item.CommitSHA, item.Completed, err = resolveChecklistState(taskType, before.CommitSHA, before.Completed, patch)
+	if err != nil {
+		return ChecklistItemUpdate{}, err
 	}
 
 	row := tx.QueryRow(ctx, `
 		update taskflow.checklist_items
-		set label = coalesce($2, label), completed = coalesce($3, completed)
+		set label = $2, completed = $3, commit_sha = $4
 		where id = $1
-		returning id::text, task_id::text, label, completed, position
-	`, id, label, completed)
-	var item model.ChecklistItem
-	if err := row.Scan(&item.ID, &item.TaskID, &item.Label, &item.Completed, &item.Position); err != nil {
-		return model.ChecklistItem{}, err
+		returning `+checklistColumns,
+		id, item.Label, item.Completed, item.CommitSHA)
+	item, err = scanChecklistItem(row)
+	if err != nil {
+		return ChecklistItemUpdate{}, err
 	}
 	if before.Completed != item.Completed {
 		activityType := "task.checklist_completed"
@@ -814,16 +911,16 @@ func (s *Store) UpdateChecklistItem(ctx context.Context, id string, label *strin
 			text = "reopened checklist item \"" + checklistItemSnippet(item.Label) + "\""
 		}
 		if err := s.addActivity(ctx, tx, item.TaskID, actorID, actorEmail, activityType, text, map[string]any{"label": item.Label}); err != nil {
-			return model.ChecklistItem{}, err
+			return ChecklistItemUpdate{}, err
 		}
 	}
 	if before.Label != item.Label {
 		if err := s.addActivity(ctx, tx, item.TaskID, actorID, actorEmail, "task.checklist_renamed",
 			"renamed a checklist item", map[string]any{"from": before.Label, "to": item.Label}); err != nil {
-			return model.ChecklistItem{}, err
+			return ChecklistItemUpdate{}, err
 		}
 	}
-	return item, tx.Commit(ctx)
+	return ChecklistItemUpdate{Item: item, BeforeCommitSHA: before.CommitSHA}, tx.Commit(ctx)
 }
 
 func (s *Store) DeleteChecklistItem(ctx context.Context, id, actorID, actorEmail string) error {
@@ -833,11 +930,11 @@ func (s *Store) DeleteChecklistItem(ctx context.Context, id, actorID, actorEmail
 	}
 	defer tx.Rollback(ctx)
 
-	var item model.ChecklistItem
-	err = tx.QueryRow(ctx, `
-		select id::text, task_id::text, label, completed, position
+	row := tx.QueryRow(ctx, `
+		select `+checklistColumns+`
 		from taskflow.checklist_items where id = $1
-	`, id).Scan(&item.ID, &item.TaskID, &item.Label, &item.Completed, &item.Position)
+	`, id)
+	item, err := scanChecklistItem(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
@@ -866,6 +963,40 @@ func (s *Store) ReorderChecklist(ctx context.Context, taskID string, ids []strin
 		}
 	}
 	return tx.Commit(ctx)
+}
+
+// developerStatusNeedsCommitSHA reports whether moving a task of taskType to
+// status is gated on every checklist item having a commit SHA.
+func developerStatusNeedsCommitSHA(taskType, status string) bool {
+	return taskType == model.TaskTypeDeveloper && (status == "in_review" || status == "done")
+}
+
+// resolveChecklistState applies the developer checklist rules to a patch and
+// returns the resulting commit SHA and completed flag.
+func resolveChecklistState(taskType string, currentCommit *string, currentCompleted bool, patch ChecklistItemPatch) (*string, bool, error) {
+	if taskType != model.TaskTypeDeveloper {
+		if patch.CommitSHA != nil || patch.ClearCommitSHA {
+			return currentCommit, currentCompleted, ErrNotDeveloperTask
+		}
+		if patch.Completed != nil {
+			currentCompleted = *patch.Completed
+		}
+		return currentCommit, currentCompleted, nil
+	}
+	if patch.ClearCommitSHA {
+		return nil, false, nil
+	}
+	if patch.CommitSHA != nil {
+		return patch.CommitSHA, true, nil
+	}
+	completed := currentCompleted
+	if patch.Completed != nil {
+		completed = *patch.Completed
+	}
+	if completed && (currentCommit == nil || strings.TrimSpace(*currentCommit) == "") {
+		return currentCommit, false, ErrCommitSHARequired
+	}
+	return currentCommit, completed, nil
 }
 
 func scanBoard(row rowScanner) (model.Board, error) {

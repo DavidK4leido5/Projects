@@ -2,6 +2,11 @@ package model
 
 import "time"
 
+const (
+	TaskTypeGeneric   = "generic"
+	TaskTypeDeveloper = "developer"
+)
+
 type Task struct {
 	ID               string          `json:"id"`
 	BoardID          string          `json:"boardId"`
@@ -10,6 +15,8 @@ type Task struct {
 	Description      string          `json:"description"`
 	Status           string          `json:"status"`
 	Priority         string          `json:"priority"`
+	TaskType         string          `json:"taskType"`
+	PullRequestURL   *string         `json:"pullRequestUrl"`
 	DueAt            *time.Time      `json:"dueAt"`
 	NotifyEmail      *string         `json:"notifyEmail"`
 	CreatedBy        string          `json:"createdBy"`
@@ -41,11 +48,12 @@ type Board struct {
 }
 
 type ChecklistItem struct {
-	ID        string `json:"id"`
-	TaskID    string `json:"taskId"`
-	Label     string `json:"label"`
-	Completed bool   `json:"completed"`
-	Position  int    `json:"position"`
+	ID        string  `json:"id"`
+	TaskID    string  `json:"taskId"`
+	Label     string  `json:"label"`
+	Completed bool    `json:"completed"`
+	Position  int     `json:"position"`
+	CommitSHA *string `json:"commitSha"`
 }
 
 type Label struct {

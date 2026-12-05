@@ -36,6 +36,7 @@ export const USER_EDITABLE_TASK_FIELDS = [
   "description",
   "priority",
   "dueAt",
+  "pullRequestUrl",
   "labels",
   "checklist",
   "attachments",

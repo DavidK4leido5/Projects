@@ -1,5 +1,6 @@
-import { Pencil } from "lucide-react";
+import { Code2, Pencil } from "lucide-react";
 import { useState } from "react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Input } from "@/components/ui/input";
@@ -55,6 +56,15 @@ export function TaskHero({
   return (
     <section aria-labelledby="task-title" className="min-w-0">
       <div className="group/title">
+        {task.taskType === "developer" ? (
+          <Badge
+            variant="outline"
+            className="mb-2 h-5 gap-1 border-border/70 px-1.5 text-[10px] font-medium text-muted-foreground"
+          >
+            <Code2 className="size-3" aria-hidden="true" />
+            Developer task
+          </Badge>
+        ) : null}
         {editing ? (
           <form
             className="flex flex-wrap items-center gap-2"

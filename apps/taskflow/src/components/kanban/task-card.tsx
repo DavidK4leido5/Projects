@@ -3,6 +3,7 @@ import {
   CalendarDays,
   CheckCircle2,
   CheckSquare,
+  Code2,
   MessageSquare,
   MoreHorizontal,
   Paperclip,
@@ -134,6 +135,15 @@ export function TaskCard({
           </span>
         ))}
         <PriorityBadge priority={task.priority} compact className="h-5 px-1.5" />
+        {task.taskType === "developer" ? (
+          <span
+            className="inline-flex h-5 items-center gap-0.5 rounded-md border border-border/70 px-1.5 text-[10px] font-medium text-muted-foreground"
+            title="Developer task"
+          >
+            <Code2 className="size-3" aria-hidden="true" />
+            Dev
+          </span>
+        ) : null}
         {task.dueDate ? (
           <span
             className={cn(

@@ -16,32 +16,53 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import type { ChecklistItem } from "@/types/task";
 
+const COMMIT_SHA_PATTERN = /^[0-9a-f]{7,40}$/i;
+const MISSING_COMMIT_HINT = "Add a commit SHA to complete this step.";
+
+function commitShaError(value: string): string | null {
+  if (!value) return null;
+  return COMMIT_SHA_PATTERN.test(value) ? null : "Commit SHA must be 7 to 40 hex characters.";
+}
+
 interface ChecklistItemRowProps {
   item: ChecklistItem;
   isFirst: boolean;
   isLast: boolean;
+  isDeveloper: boolean;
+  canEditDeveloperFields: boolean;
+  developerFieldsDisabledReason?: string;
   onToggle: (itemId: string, completed: boolean) => void;
   onEdit: (itemId: string, label: string) => void;
   onDelete: (itemId: string) => void;
   onMove: (itemId: string, direction: -1 | 1) => void;
+  onCommitChange: (itemId: string, commitSha: string) => void;
 }
 
 /**
  * One sortable checklist row. Desktop: 36px tall with a drag handle revealed on
  * hover. Mobile: 48px minimum with move up/down in the row menu. Checkbox and
  * label are wired together for one click target and an accessible name.
+ *
+ * Developer tasks add a second line with the item's commit SHA. The commit is
+ * the completion proof: the checkbox stays disabled until one is saved, and the
+ * input saves on Enter or blur.
  */
 export function SortableChecklistItem({
   item,
   isFirst,
   isLast,
+  isDeveloper,
+  canEditDeveloperFields,
+  developerFieldsDisabledReason,
   onToggle,
   onEdit,
   onDelete,
   onMove,
+  onCommitChange,
 }: ChecklistItemRowProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(item.label);
+  const [commitError, setCommitError] = useState<string | null>(null);
   const {
     attributes,
     listeners,
@@ -55,6 +76,18 @@ export function SortableChecklistItem({
   });
 
   const checkboxId = `checklist-${item.id}`;
+  const commitInputId = `commit-${item.id}`;
+  const commitErrorId = `commit-error-${item.id}`;
+  const savedCommitSha = item.commitSha ?? "";
+  const checkboxDisabled = isDeveloper && (!savedCommitSha || !canEditDeveloperFields);
+  const checkboxTitle = !canEditDeveloperFields
+    ? developerFieldsDisabledReason
+    : checkboxDisabled
+      ? MISSING_COMMIT_HINT
+      : undefined;
+  const labelState = item.completed
+    ? "text-muted-foreground line-through decoration-muted-foreground/50"
+    : "text-foreground";
 
   function startEditing() {
     setDraft(item.label);
@@ -67,12 +100,31 @@ export function SortableChecklistItem({
     setEditing(false);
   }
 
+  function saveCommit(input: HTMLInputElement) {
+    if (!canEditDeveloperFields) return;
+    const next = input.value.trim();
+    if (next === savedCommitSha) {
+      input.value = savedCommitSha;
+      setCommitError(null);
+      return;
+    }
+    const error = commitShaError(next);
+    if (error) {
+      setCommitError(error);
+      return;
+    }
+    input.value = next;
+    setCommitError(null);
+    onCommitChange(item.id, next);
+  }
+
   return (
     <li
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
       className={cn(
-        "group/item flex min-h-12 items-center gap-2.5 px-1 md:min-h-9",
+        "group/item flex min-h-12 gap-2.5 px-1 md:min-h-9",
+        isDeveloper ? "items-start py-2 md:py-1.5" : "items-center",
         isDragging && "relative z-10 opacity-60",
       )}
     >
@@ -115,24 +167,81 @@ export function SortableChecklistItem({
         </form>
       ) : (
         <>
-          <Checkbox
-            id={checkboxId}
-            checked={item.completed}
-            onCheckedChange={(checked) => onToggle(item.id, checked)}
-            aria-label={item.label}
-            className="shrink-0"
-          />
-          <label
-            htmlFor={checkboxId}
-            className={cn(
-              "min-w-0 flex-1 cursor-pointer text-[13px] leading-snug transition-colors",
-              item.completed
-                ? "text-muted-foreground line-through decoration-muted-foreground/50"
-                : "text-foreground",
-            )}
-          >
-            {item.label}
-          </label>
+          {isDeveloper ? (
+            <>
+              <span className="mt-0.5 flex shrink-0" title={checkboxTitle}>
+                <Checkbox
+                  id={checkboxId}
+                  checked={item.completed}
+                  disabled={checkboxDisabled}
+                  onCheckedChange={(checked) => onToggle(item.id, checked)}
+                  aria-label={item.label}
+                />
+              </span>
+              <div className="min-w-0 flex-1">
+                <label
+                  htmlFor={checkboxId}
+                  className={cn(
+                    "block text-[13px] leading-snug transition-colors",
+                    checkboxDisabled ? "cursor-default" : "cursor-pointer",
+                    labelState,
+                  )}
+                >
+                  {item.label}
+                </label>
+                <label htmlFor={commitInputId} className="sr-only">
+                  Commit SHA for {item.label}
+                </label>
+                <Input
+                  key={savedCommitSha || "empty"}
+                  id={commitInputId}
+                  defaultValue={savedCommitSha}
+                  placeholder="Commit SHA"
+                  maxLength={40}
+                  disabled={!canEditDeveloperFields}
+                  title={canEditDeveloperFields ? undefined : developerFieldsDisabledReason}
+                  spellCheck={false}
+                  autoComplete="off"
+                  autoCapitalize="off"
+                  aria-invalid={commitError ? true : undefined}
+                  aria-describedby={commitError ? commitErrorId : undefined}
+                  onChange={() => setCommitError(null)}
+                  onBlur={(event) => saveCommit(event.currentTarget)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      event.currentTarget.blur();
+                    }
+                  }}
+                  className="mt-1 h-7 max-w-[240px] font-mono text-[12px] tracking-tight"
+                />
+                {commitError ? (
+                  <p id={commitErrorId} className="mt-1 text-[11px] text-destructive">
+                    {commitError}
+                  </p>
+                ) : null}
+              </div>
+            </>
+          ) : (
+            <>
+              <Checkbox
+                id={checkboxId}
+                checked={item.completed}
+                onCheckedChange={(checked) => onToggle(item.id, checked)}
+                aria-label={item.label}
+                className="shrink-0"
+              />
+              <label
+                htmlFor={checkboxId}
+                className={cn(
+                  "min-w-0 flex-1 cursor-pointer text-[13px] leading-snug transition-colors",
+                  labelState,
+                )}
+              >
+                {item.label}
+              </label>
+            </>
+          )}
           <div className="flex shrink-0 items-center gap-0.5 opacity-100 transition-opacity md:opacity-0 md:group-hover/item:opacity-100 md:group-focus-within/item:opacity-100">
             <DropdownMenu>
               <DropdownMenuTrigger

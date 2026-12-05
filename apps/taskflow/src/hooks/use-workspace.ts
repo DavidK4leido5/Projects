@@ -168,7 +168,7 @@ export function useUpdateChecklistItem() {
       input,
     }: {
       id: string;
-      input: { label?: string; completed?: boolean };
+      input: { label?: string; completed?: boolean; commitSha?: string };
     }) => {
       await token();
       return taskflowApi.updateChecklistItem(id, input);

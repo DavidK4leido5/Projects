@@ -178,14 +178,16 @@ func (a *API) listTasks(w http.ResponseWriter, r *http.Request) {
 }
 
 type createTaskRequest struct {
-	BoardID     string  `json:"boardId"`
-	Title       string  `json:"title"`
-	Subtitle    string  `json:"subtitle"`
-	Description string  `json:"description"`
-	Status      string  `json:"status"`
-	Priority    string  `json:"priority"`
-	DueAt       *string `json:"dueAt"`
-	NotifyEmail *string `json:"notifyEmail"`
+	BoardID        string  `json:"boardId"`
+	Title          string  `json:"title"`
+	Subtitle       string  `json:"subtitle"`
+	Description    string  `json:"description"`
+	Status         string  `json:"status"`
+	Priority       string  `json:"priority"`
+	TaskType       string  `json:"taskType"`
+	DueAt          *string `json:"dueAt"`
+	NotifyEmail    *string `json:"notifyEmail"`
+	PullRequestURL *string `json:"pullRequestUrl"`
 }
 
 func (a *API) createTask(w http.ResponseWriter, r *http.Request) {
@@ -236,6 +238,25 @@ func (a *API) createTask(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	taskType := strings.TrimSpace(request.TaskType)
+	if taskType == "" {
+		taskType = model.TaskTypeGeneric
+	}
+	if !validTaskType(taskType) {
+		writeError(w, http.StatusBadRequest, "taskType must be generic or developer")
+		return
+	}
+	var pullRequestURL *string
+	if taskType == model.TaskTypeDeveloper {
+		pullRequestURL, err = parsePullRequestURL(request.PullRequestURL)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	} else if request.PullRequestURL != nil && strings.TrimSpace(*request.PullRequestURL) != "" {
+		writeError(w, http.StatusBadRequest, "pullRequestUrl is only available for developer tasks")
+		return
+	}
 
 	task, err := a.store.CreateTask(r.Context(), model.Task{
 		BoardID:        request.BoardID,
@@ -244,6 +265,8 @@ func (a *API) createTask(w http.ResponseWriter, r *http.Request) {
 		Description:    strings.TrimSpace(request.Description),
 		Status:         request.Status,
 		Priority:       request.Priority,
+		TaskType:       taskType,
+		PullRequestURL: pullRequestURL,
 		DueAt:          dueAt,
 		NotifyEmail:    notifyEmail,
 		CreatedBy:      user.ID,
@@ -277,14 +300,16 @@ func (n *nullableString) UnmarshalJSON(data []byte) error {
 }
 
 type patchTaskRequest struct {
-	BoardID     *string        `json:"boardId"`
-	Title       *string        `json:"title"`
-	Subtitle    *string        `json:"subtitle"`
-	Description *string        `json:"description"`
-	Status      *string        `json:"status"`
-	Priority    *string        `json:"priority"`
-	DueAt       nullableString `json:"dueAt"`
-	NotifyEmail nullableString `json:"notifyEmail"`
+	BoardID        *string        `json:"boardId"`
+	Title          *string        `json:"title"`
+	Subtitle       *string        `json:"subtitle"`
+	Description    *string        `json:"description"`
+	Status         *string        `json:"status"`
+	Priority       *string        `json:"priority"`
+	TaskType       *string        `json:"taskType"`
+	DueAt          nullableString `json:"dueAt"`
+	NotifyEmail    nullableString `json:"notifyEmail"`
+	PullRequestURL nullableString `json:"pullRequestUrl"`
 }
 
 func (a *API) patchTask(w http.ResponseWriter, r *http.Request) {
@@ -334,6 +359,12 @@ func (a *API) patchTask(w http.ResponseWriter, r *http.Request) {
 	}
 	if request.NotifyEmail.Set {
 		changedFields = append(changedFields, "notifyEmail")
+	}
+	if request.TaskType != nil {
+		changedFields = append(changedFields, "taskType")
+	}
+	if request.PullRequestURL.Set {
+		changedFields = append(changedFields, "pullRequestUrl")
 	}
 	if !a.authorizeBoardAction(r.Context(), w, user, taskContext.BoardID, permissions.ActionTaskUpdate, permissions.Resource{
 		ChangedFields: changedFields,
@@ -406,6 +437,36 @@ func (a *API) patchTask(w http.ResponseWriter, r *http.Request) {
 			patch.NotifyEmail = &value
 		}
 	}
+	resultingType := taskContext.TaskType
+	if request.TaskType != nil {
+		taskType := strings.TrimSpace(*request.TaskType)
+		if !validTaskType(taskType) {
+			writeError(w, http.StatusBadRequest, "taskType must be generic or developer")
+			return
+		}
+		resultingType = taskType
+		patch.TaskType = &taskType
+	}
+	if request.PullRequestURL.Set {
+		if resultingType != model.TaskTypeDeveloper {
+			writeError(w, http.StatusBadRequest, "pullRequestUrl is only available for developer tasks")
+			return
+		}
+		value, err := parsePullRequestURL(request.PullRequestURL.Value)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if value == nil {
+			patch.ClearPullRequest = true
+		} else {
+			patch.PullRequestURL = value
+		}
+		if user.Role == permissions.RoleUser && !containsString(taskContext.AssigneeIDs, user.ID) {
+			writeError(w, http.StatusForbidden, "you can only set pullRequestUrl on tasks assigned to you")
+			return
+		}
+	}
 
 	task, err := a.store.UpdateTask(r.Context(), id, user.ID, user.Email, patch)
 	if errors.Is(err, store.ErrNotFound) {
@@ -416,10 +477,24 @@ func (a *API) patchTask(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if errors.Is(err, store.ErrIncompleteDeveloperTask) {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
 	if err != nil {
 		a.logger.Error("update task", "error", err)
 		writeError(w, http.StatusInternalServerError, "could not update task")
 		return
+	}
+	if request.TaskType != nil && task.TaskType != taskContext.TaskType {
+		_ = a.store.AddAudit(r.Context(), user.ID, "task.type_changed", "task", id,
+			map[string]any{"taskType": taskContext.TaskType},
+			map[string]any{"taskType": task.TaskType})
+	}
+	if !sameOptionalString(taskContext.PullRequestURL, task.PullRequestURL) {
+		_ = a.store.AddAudit(r.Context(), user.ID, "task.pull_request_url_changed", "task", id,
+			map[string]any{"pullRequestUrl": optionalStringValue(taskContext.PullRequestURL)},
+			map[string]any{"pullRequestUrl": optionalStringValue(task.PullRequestURL)})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"task": task})
 }

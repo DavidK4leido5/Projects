@@ -64,11 +64,17 @@ func TestUserTaskFieldWhitelist(t *testing.T) {
 			t.Fatalf("expected whitelisted field %q to be allowed", field)
 		}
 	}
-	for _, field := range []string{"title", "subtitle", "boardId", "notifyEmail", "assignees", "createdBy"} {
+	for _, field := range []string{"title", "subtitle", "boardId", "notifyEmail", "assignees", "createdBy", "taskType"} {
 		resource := Resource{BoardID: "board", IsMember: true, ChangedFields: []string{field}}
 		if Can(user, ActionTaskUpdate, resource) {
 			t.Fatalf("expected non-whitelisted field %q to be denied", field)
 		}
+	}
+	if !Can(user, ActionTaskUpdate, Resource{BoardID: "board", IsMember: true, ChangedFields: []string{"pullRequestUrl"}}) {
+		t.Fatal("expected pullRequestUrl to be whitelisted for USER")
+	}
+	if Can(user, ActionTaskUpdate, Resource{BoardID: "board", IsMember: true, ChangedFields: []string{"pullRequestUrl", "taskType"}}) {
+		t.Fatal("expected a taskType change to be denied for USER")
 	}
 	if Can(user, ActionTaskUpdate, Resource{BoardID: "board", IsMember: true}) {
 		t.Fatal("empty changed field set must be denied for USER")

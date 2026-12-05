@@ -29,12 +29,16 @@ import { SortableChecklistItem } from "./task-checklist-item";
 
 interface TaskChecklistProps {
   items: ChecklistItem[];
+  isDeveloper: boolean;
+  canEditDeveloperFields: boolean;
+  developerFieldsDisabledReason?: string;
   onToggle: (itemId: string, completed: boolean) => void;
   onAdd: (labels: string[]) => void;
   onEdit: (itemId: string, label: string) => void;
   onDelete: (itemId: string) => void;
   onReorder: (activeId: string, overId: string) => void;
   onMove: (itemId: string, direction: -1 | 1) => void;
+  onCommitChange: (itemId: string, commitSha: string) => void;
 }
 
 /**
@@ -44,12 +48,16 @@ interface TaskChecklistProps {
  */
 export function TaskChecklist({
   items,
+  isDeveloper,
+  canEditDeveloperFields,
+  developerFieldsDisabledReason,
   onToggle,
   onAdd,
   onEdit,
   onDelete,
   onReorder,
   onMove,
+  onCommitChange,
 }: TaskChecklistProps) {
   const [hideCompleted, setHideCompleted] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
@@ -152,6 +160,10 @@ export function TaskChecklist({
         />
       </div>
 
+      {isDeveloper && !canEditDeveloperFields && developerFieldsDisabledReason ? (
+        <p className="mt-2 text-[11px] text-muted-foreground">{developerFieldsDisabledReason}</p>
+      ) : null}
+
       <p className="sr-only" aria-live="polite">
         {completed} of {total} checklist steps complete
       </p>
@@ -177,10 +189,14 @@ export function TaskChecklist({
                   item={item}
                   isFirst={index === 0}
                   isLast={index === visibleItems.length - 1}
+                  isDeveloper={isDeveloper}
+                  canEditDeveloperFields={canEditDeveloperFields}
+                  developerFieldsDisabledReason={developerFieldsDisabledReason}
                   onToggle={onToggle}
                   onEdit={onEdit}
                   onDelete={onDelete}
                   onMove={onMove}
+                  onCommitChange={onCommitChange}
                 />
               ))}
             </ul>

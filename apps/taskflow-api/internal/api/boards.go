@@ -588,8 +588,9 @@ func (a *API) addChecklistItem(w http.ResponseWriter, r *http.Request) {
 }
 
 type checklistPatchRequest struct {
-	Label     *string `json:"label"`
-	Completed *bool   `json:"completed"`
+	Label     *string        `json:"label"`
+	Completed *bool          `json:"completed"`
+	CommitSHA nullableString `json:"commitSha"`
 }
 
 func (a *API) patchChecklistItem(w http.ResponseWriter, r *http.Request) {
@@ -605,7 +606,8 @@ func (a *API) patchChecklistItem(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not find checklist item")
 		return
 	}
-	if _, ok := a.authorizeTaskAction(r.Context(), w, user, taskID, permissions.ActionTaskUpdate, permissions.Resource{ChangedFields: []string{"checklist"}}); !ok {
+	taskContext, ok := a.authorizeTaskAction(r.Context(), w, user, taskID, permissions.ActionTaskUpdate, permissions.Resource{ChangedFields: []string{"checklist"}})
+	if !ok {
 		return
 	}
 	var request checklistPatchRequest
@@ -621,7 +623,40 @@ func (a *API) patchChecklistItem(w http.ResponseWriter, r *http.Request) {
 		}
 		request.Label = &label
 	}
-	item, err := a.store.UpdateChecklistItem(r.Context(), itemID, request.Label, request.Completed, user.ID, user.Email)
+	patch := store.ChecklistItemPatch{Label: request.Label, Completed: request.Completed}
+	if request.CommitSHA.Set {
+		if taskContext.TaskType != model.TaskTypeDeveloper {
+			writeError(w, http.StatusBadRequest, "commitSha is only available for developer tasks")
+			return
+		}
+		value := ""
+		if request.CommitSHA.Value != nil {
+			value = strings.TrimSpace(*request.CommitSHA.Value)
+		}
+		if value == "" {
+			patch.ClearCommitSHA = true
+		} else {
+			sha, err := normalizeCommitSHA(value)
+			if err != nil {
+				writeError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			patch.CommitSHA = &sha
+		}
+	}
+	if taskContext.TaskType == model.TaskTypeDeveloper && user.Role == permissions.RoleUser {
+		editsCommitSHA := request.CommitSHA.Set
+		marksCompleted := request.Completed != nil && *request.Completed
+		if (editsCommitSHA || marksCompleted) && !containsString(taskContext.AssigneeIDs, user.ID) {
+			writeError(w, http.StatusForbidden, "you can only change commitSha or complete checklist items on tasks assigned to you")
+			return
+		}
+	}
+	update, err := a.store.UpdateChecklistItem(r.Context(), itemID, patch, user.ID, user.Email)
+	if errors.Is(err, store.ErrCommitSHARequired) || errors.Is(err, store.ErrNotDeveloperTask) {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "checklist item not found")
 		return
@@ -631,7 +666,12 @@ func (a *API) patchChecklistItem(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not update checklist item")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"item": item})
+	if !sameOptionalString(update.BeforeCommitSHA, update.Item.CommitSHA) {
+		_ = a.store.AddAudit(r.Context(), user.ID, "checklist.commit_sha_changed", "checklist_item", update.Item.ID,
+			map[string]any{"taskId": update.Item.TaskID, "commitSha": optionalStringValue(update.BeforeCommitSHA)},
+			map[string]any{"taskId": update.Item.TaskID, "commitSha": optionalStringValue(update.Item.CommitSHA)})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"item": update.Item})
 }
 
 func (a *API) deleteChecklistItem(w http.ResponseWriter, r *http.Request) {

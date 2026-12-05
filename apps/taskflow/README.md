@@ -166,3 +166,13 @@ Supabase project URL Configuration must use the production origin:
 - Redirect URLs: `https://taskflow-peach-xi.vercel.app/**`, `http://localhost:5173/**`
 
 The signup call passes `emailRedirectTo: window.location.origin + "/auth/callback"`. The callback route verifies the Supabase session, redirects to `/boards`, and shows an expired-link state when confirmation fails.
+
+## Developer tasks
+
+New tasks default to `generic`. Selecting `developer` in the New Task modal adds a PR URL field and, on the task detail page, a commit SHA input under each checklist item.
+
+- Entering a valid commit SHA completes the checklist item automatically.
+- Clearing it reopens the item.
+- Developer tasks cannot move to In Review or Done until every checklist item has a commit SHA.
+- USER can edit PR and commit fields only on tasks assigned to them.
+- Pull request URLs are generic HTTP/HTTPS URLs, not GitHub-only.

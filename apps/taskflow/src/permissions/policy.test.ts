@@ -152,6 +152,17 @@ describe("ownership and field rules", () => {
     ).toBe(true);
   });
 
+  it("USER can edit the pull request URL but not task type or commit SHA", () => {
+    const user = userFor("USER");
+    const base = { boardId: "board-1", isMember: true };
+    expect(USER_EDITABLE_TASK_FIELDS).toContain("pullRequestUrl");
+    expect(can(user, ACTIONS.taskUpdate, { ...base, changedFields: ["pullRequestUrl"] })).toBe(
+      true,
+    );
+    expect(can(user, ACTIONS.taskUpdate, { ...base, changedFields: ["taskType"] })).toBe(false);
+    expect(can(user, ACTIONS.taskUpdate, { ...base, changedFields: ["commitSha"] })).toBe(false);
+  });
+
   it("PROJECT_MANAGER and ADMIN can update non-whitelisted fields", () => {
     expect(
       can(userFor("PROJECT_MANAGER"), ACTIONS.taskUpdate, {

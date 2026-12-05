@@ -78,3 +78,25 @@ The admin users table and member pickers are server-paged.
 - `GET /api/boards/{id}/member-candidates?page=1&pageSize=12&search=` returns active non-members; project managers do not receive Admin candidates.
 
 All paged responses include `page`, `pageSize`, `total`, and `hasMore` where applicable.
+
+## Developer tasks
+
+Task types are `generic` (default) and `developer`.
+
+Database fields:
+
+- `tasks.task_type`, default `generic`
+- `tasks.pull_request_url`, nullable absolute HTTP/HTTPS URL
+- `checklist_items.commit_sha`, nullable 7 to 40 character hexadecimal SHA
+
+Rules:
+
+- Setting a developer checklist item commit SHA automatically completes that item.
+- Clearing the SHA reopens the item.
+- A developer checklist item cannot be completed without a commit SHA.
+- A developer task cannot enter `in_review` or `done` while any checklist item lacks a commit SHA.
+- A USER may edit the PR URL or commit SHA only when assigned to the task. ADMIN and PROJECT_MANAGER can edit any task they can access.
+- Generic tasks reject PR URL and commit SHA writes.
+
+Migration: `supabase/migrations/202612050002_taskflow_developer_tasks.sql`
+Rollback: `supabase/rollbacks/202612050002_taskflow_developer_tasks_down.sql`

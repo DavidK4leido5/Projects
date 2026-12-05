@@ -1,4 +1,4 @@
-import type { Priority, TaskStatus } from "@/types/task";
+import type { Priority, TaskStatus, TaskType } from "@/types/task";
 
 export type BoardView = "board" | "list";
 export type SortKey = "default" | "priority" | "due" | "title" | "created";
@@ -26,6 +26,8 @@ export interface NewTaskValues {
   description?: string;
   status: TaskStatus;
   priority: Priority;
+  taskType: TaskType;
+  pullRequestUrl?: string;
   dueDate?: string;
   assigneeIds: string[];
   labelIds: string[];

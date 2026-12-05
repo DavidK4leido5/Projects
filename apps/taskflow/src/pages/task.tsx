@@ -107,6 +107,12 @@ function TaskDetail({
     boardId: board.id,
     targetUserId: currentUser.id,
   });
+  const isDeveloperTask = task.taskType === "developer";
+  const isAssignee = task.assignees.some((assignee) => assignee.id === currentUser.id);
+  const canEditDeveloperFields = !permissions.isUser || isAssignee;
+  const developerFieldsDisabledReason = canEditDeveloperFields
+    ? undefined
+    : "Only assignees can edit developer fields.";
 
   const taskPending = updateTask.isPending || deleteTask.isPending;
   const actionPending = taskPending || createTask.isPending;
@@ -149,6 +155,16 @@ function TaskDetail({
     updateTask.mutate(
       { id: task.id, input: { description } },
       { onError: (error) => toast.error(errorMessage(error, "Could not save the description")) },
+    );
+  }
+
+  function updatePullRequestUrl(pullRequestUrl: string) {
+    if (!canEditDeveloperFields) return;
+    updateTask.mutate(
+      { id: task.id, input: { pullRequestUrl: pullRequestUrl.trim() || null } },
+      {
+        onError: (error) => toast.error(errorMessage(error, "Could not save the pull request URL")),
+      },
     );
   }
 
@@ -211,6 +227,14 @@ function TaskDetail({
     );
   }
 
+  function updateChecklistCommit(itemId: string, commitSha: string) {
+    if (!canEditDeveloperFields) return;
+    updateChecklistItem.mutate(
+      { id: itemId, input: { commitSha } },
+      { onError: (error) => toast.error(errorMessage(error, "Could not save the commit")) },
+    );
+  }
+
   function deleteChecklistItemById(itemId: string) {
     deleteChecklistItem.mutate(itemId, {
       onError: (error) => toast.error(errorMessage(error, "Could not delete the checklist item")),
@@ -248,6 +272,7 @@ function TaskDetail({
         description: task.description,
         status: task.status,
         priority: task.priority,
+        taskType: task.taskType,
         dueAt: task.dueDate ? task.dueDate + "T12:00:00.000Z" : null,
       },
       {
@@ -326,12 +351,16 @@ function TaskDetail({
             <div className="min-w-0">
               <TaskChecklist
                 items={task.checklist}
+                isDeveloper={isDeveloperTask}
+                canEditDeveloperFields={canEditDeveloperFields}
+                developerFieldsDisabledReason={developerFieldsDisabledReason}
                 onToggle={toggleChecklistItem}
                 onAdd={addChecklistItems}
                 onEdit={updateChecklistItemLabel}
                 onDelete={deleteChecklistItemById}
                 onReorder={reorderChecklistItems}
                 onMove={moveChecklistItem}
+                onCommitChange={updateChecklistCommit}
               />
             </div>
 
@@ -344,6 +373,9 @@ function TaskDetail({
                 members={boardMembers}
                 currentUser={currentUser}
                 canAssignOthers={canAssignOthers}
+                canEditDeveloperFields={canEditDeveloperFields}
+                developerFieldsDisabledReason={developerFieldsDisabledReason}
+                onPullRequestUrlChange={updatePullRequestUrl}
                 onToggleAssignee={toggleAssignee}
                 onPriorityChange={updatePriority}
                 onDueDateChange={updateDueDate}
@@ -368,6 +400,9 @@ function TaskDetail({
                 members={boardMembers}
                 currentUser={currentUser}
                 canAssignOthers={canAssignOthers}
+                canEditDeveloperFields={canEditDeveloperFields}
+                developerFieldsDisabledReason={developerFieldsDisabledReason}
+                onPullRequestUrlChange={updatePullRequestUrl}
                 onToggleAssignee={toggleAssignee}
                 onPriorityChange={updatePriority}
                 onDueDateChange={updateDueDate}

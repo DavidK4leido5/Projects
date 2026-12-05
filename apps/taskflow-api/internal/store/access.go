@@ -238,21 +238,23 @@ func (s *Store) AttachmentContext(ctx context.Context, attachmentID string) (Att
 }
 
 type TaskAccessContext struct {
-	BoardID     string
-	AssigneeIDs []string
+	BoardID        string
+	AssigneeIDs    []string
+	TaskType       string
+	PullRequestURL *string
 }
 
 func (s *Store) TaskAccessContext(ctx context.Context, taskID string) (TaskAccessContext, error) {
 	var result TaskAccessContext
 	var assignees []string
 	err := s.pool.QueryRow(ctx, `
-		select t.board_id::text,
+		select t.board_id::text, t.task_type, t.pull_request_url,
 			coalesce(array_agg(ta.user_id::text) filter (where ta.user_id is not null), '{}')
 		from taskflow.tasks t
 		left join taskflow.task_assignees ta on ta.task_id = t.id
 		where t.id = $1 and t.deleted_at is null
-		group by t.board_id
-	`, taskID).Scan(&result.BoardID, &assignees)
+		group by t.board_id, t.task_type, t.pull_request_url
+	`, taskID).Scan(&result.BoardID, &result.TaskType, &result.PullRequestURL, &assignees)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return TaskAccessContext{}, ErrNotFound
 	}
@@ -431,7 +433,8 @@ func (s *Store) ListBoardsForUser(ctx context.Context, userID string) ([]model.B
 func (s *Store) ListTasksForUser(ctx context.Context, userID string) ([]model.Task, error) {
 	rows, err := s.pool.Query(ctx, `
 		select t.id::text, t.board_id::text, t.title, t.subtitle, t.description, t.status, t.priority,
-			t.due_at, t.notify_email, t.created_by::text, t.created_by_email,
+			t.due_at, t.notify_email, t.task_type, t.pull_request_url,
+			t.created_by::text, t.created_by_email,
 			t.created_at, t.updated_at, t.completed_at
 		from taskflow.tasks t
 		join taskflow.workspace_members wm on wm.user_id = $1 and wm.is_active

@@ -1,5 +1,5 @@
 import { useLayoutEffect } from "react";
-import { useFieldArray, useForm } from "react-hook-form";
+import { useFieldArray, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Plus, X } from "lucide-react";
 import { z } from "zod";
@@ -31,8 +31,8 @@ import {
   getPriorityLabel,
   getTaskStatusLabel,
 } from "@/lib/task-utils";
-import { PRIORITIES, TASK_STATUSES } from "@/types/task";
-import type { Member, Priority, TaskLabel, TaskStatus } from "@/types/task";
+import { PRIORITIES, TASK_STATUSES, TASK_TYPES } from "@/types/task";
+import type { Member, Priority, TaskLabel, TaskStatus, TaskType } from "@/types/task";
 import type { NewTaskValues } from "./types";
 
 const newTaskSchema = z.object({
@@ -45,6 +45,8 @@ const newTaskSchema = z.object({
   description: z.string().trim().max(2000, "Keep the description under 2000 characters"),
   status: z.enum(TASK_STATUSES),
   priority: z.enum(PRIORITIES),
+  taskType: z.enum(TASK_TYPES),
+  pullRequestUrl: z.string().trim(),
   dueDate: z.string(),
   assigneeIds: z.array(z.string()),
   labelIds: z.array(z.string()),
@@ -58,6 +60,11 @@ const newTaskSchema = z.object({
 
 type NewTaskFormValues = z.infer<typeof newTaskSchema>;
 
+const TASK_TYPE_LABELS: Record<TaskType, string> = {
+  generic: "Generic",
+  developer: "Developer",
+};
+
 function makeDefaults(status: TaskStatus): NewTaskFormValues {
   return {
     title: "",
@@ -65,6 +72,8 @@ function makeDefaults(status: TaskStatus): NewTaskFormValues {
     description: "",
     status,
     priority: "medium",
+    taskType: "generic",
+    pullRequestUrl: "",
     dueDate: "",
     assigneeIds: [],
     labelIds: [],
@@ -95,6 +104,7 @@ export function NewTaskForm({
     defaultValues: makeDefaults(defaultStatus),
   });
   const checklist = useFieldArray({ control: form.control, name: "checklist" });
+  const taskType = useWatch({ control: form.control, name: "taskType" });
 
   useLayoutEffect(() => {
     if (open) form.reset(makeDefaults(defaultStatus));
@@ -108,6 +118,9 @@ export function NewTaskForm({
       description: values.description.trim() || undefined,
       status: values.status,
       priority: values.priority,
+      taskType: values.taskType,
+      pullRequestUrl:
+        values.taskType === "developer" ? values.pullRequestUrl.trim() || undefined : undefined,
       dueDate: values.dueDate ? new Date(`${values.dueDate}T12:00:00`).toISOString() : undefined,
       assigneeIds: values.assigneeIds,
       labelIds: values.labelIds,
@@ -255,6 +268,53 @@ export function NewTaskForm({
                 </FormItem>
               )}
             />
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <FormField
+              control={form.control}
+              name="taskType"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Task type</FormLabel>
+                  <Select value={field.value} onValueChange={field.onChange}>
+                    <FormControl>
+                      <SelectTrigger size="sm" className="w-full">
+                        <SelectValue>{(value) => TASK_TYPE_LABELS[value as TaskType]}</SelectValue>
+                      </SelectTrigger>
+                    </FormControl>
+                    <SelectContent>
+                      {TASK_TYPES.map((type) => (
+                        <SelectItem key={type} value={type}>
+                          {TASK_TYPE_LABELS[type]}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            {taskType === "developer" ? (
+              <FormField
+                control={form.control}
+                name="pullRequestUrl"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Pull request URL</FormLabel>
+                    <FormControl>
+                      <Input
+                        type="url"
+                        placeholder="https://github.com/org/repo/pull/123"
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            ) : null}
           </div>
 
           <FormField

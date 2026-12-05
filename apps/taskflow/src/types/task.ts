@@ -7,10 +7,14 @@ export type TaskStatus = (typeof TASK_STATUSES)[number];
 export const PRIORITIES = ["low", "medium", "high", "urgent"] as const;
 export type Priority = (typeof PRIORITIES)[number];
 
+export const TASK_TYPES = ["generic", "developer"] as const;
+export type TaskType = (typeof TASK_TYPES)[number];
+
 export interface ChecklistItem {
   id: string;
   label: string;
   completed: boolean;
+  commitSha?: string;
 }
 
 export interface Member {
@@ -42,6 +46,8 @@ export interface Task {
   description?: string;
   status: TaskStatus;
   priority: Priority;
+  taskType: TaskType;
+  pullRequestUrl?: string;
   assignees: Member[];
   labels: TaskLabel[];
   dueDate?: string;
