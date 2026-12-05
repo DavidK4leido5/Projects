@@ -1,7 +1,6 @@
-import { CalendarDays, Check, Flag, Siren, UserMinus, UserPlus, X } from "lucide-react";
+import { CalendarDays, Check, Flag, Siren, X } from "lucide-react";
 import { Link } from "@/components/shared/app-link";
 import { useId, useState, type ReactNode } from "react";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
@@ -18,18 +17,10 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion";
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { AvatarGroup } from "@/components/shared/avatar-group";
 import { PriorityBadge } from "@/components/shared/priority-badge";
-import { formatFullDate, getAvatarGradient, getInitials } from "@/lib/task-utils";
+import { AssigneePicker } from "@/components/task/assignee-picker";
+import { formatFullDate } from "@/lib/task-utils";
 import { priorityStyles, tintStyles } from "@/lib/tone-styles";
 import { cn } from "@/lib/utils";
 import { PRIORITIES, type Member, type Priority, type Task, type TaskLabel } from "@/types/task";
@@ -39,13 +30,12 @@ interface TaskMetadataProps {
   task: Task;
   board: Board;
   labels: TaskLabel[];
-  members: Member[];
   currentUser: Member;
   canAssignOthers: boolean;
   canEditDeveloperFields: boolean;
   developerFieldsDisabledReason?: string;
   variant: "sidebar" | "accordion";
-  onToggleAssignee: (member: Member) => void;
+  onAssigneesChange: (members: Member[]) => void;
   onPriorityChange: (priority: Priority) => void;
   onDueDateChange: (value?: string) => void;
   onToggleLabel: (label: TaskLabel) => void;
@@ -73,108 +63,24 @@ function MetadataRow({ label, children }: { label: string; children: ReactNode }
   );
 }
 
-function AssigneeSummary({ task }: { task: Task }) {
-  if (task.assignees.length === 0) {
-    return (
-      <span className="inline-flex items-center gap-1.5 text-[12px] text-muted-foreground">
-        <UserPlus className="size-3.5" aria-hidden="true" />
-        Assign
-      </span>
-    );
-  }
-
-  return (
-    <span className="flex min-w-0 items-center gap-2">
-      <AvatarGroup members={task.assignees} max={3} />
-      <span className="truncate text-[12px] text-muted-foreground">
-        {task.assignees.length === 1
-          ? task.assignees[0]?.name
-          : `${task.assignees.length} assigned`}
-      </span>
-    </span>
-  );
-}
-
 function AssigneesField({
   task,
-  members,
+  board,
   currentUser,
   canAssignOthers,
-  onToggleAssignee,
+  onAssigneesChange,
 }: Pick<
   TaskMetadataProps,
-  "task" | "members" | "currentUser" | "canAssignOthers" | "onToggleAssignee"
+  "task" | "board" | "currentUser" | "canAssignOthers" | "onAssigneesChange"
 >) {
-  if (!canAssignOthers) {
-    const assigned = task.assignees.some((assignee) => assignee.id === currentUser.id);
-    return (
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        className="h-7 gap-1.5 px-2 text-[11px] font-medium"
-        onClick={() => onToggleAssignee(currentUser)}
-        aria-label={assigned ? "Unassign me from this task" : "Assign this task to me"}
-      >
-        {assigned ? (
-          <UserMinus className="size-3.5" aria-hidden="true" />
-        ) : (
-          <UserPlus className="size-3.5" aria-hidden="true" />
-        )}
-        {assigned ? "Unassign me" : "Assign to me"}
-      </Button>
-    );
-  }
-
   return (
-    <Popover>
-      <PopoverTrigger
-        className="flex h-7 max-w-full items-center rounded-md px-1 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-        aria-label="Edit assignees"
-      >
-        <AssigneeSummary task={task} />
-      </PopoverTrigger>
-      <PopoverContent align="start" className="w-64 p-1.5">
-        <Command className="rounded-lg bg-transparent">
-          <p className="px-1.5 pt-1 pb-1 text-[11px] font-medium text-muted-foreground">
-            Assignees
-          </p>
-          <CommandInput placeholder="Search people…" aria-label="Search people" />
-          <CommandList>
-            <CommandEmpty>No people found.</CommandEmpty>
-            <CommandGroup>
-              {members.map((member) => {
-                const assigned = task.assignees.some((assignee) => assignee.id === member.id);
-                return (
-                  <CommandItem
-                    key={member.id}
-                    value={member.name}
-                    onSelect={() => onToggleAssignee(member)}
-                  >
-                    <Avatar size="sm" aria-hidden="true">
-                      {member.avatarUrl ? <AvatarImage src={member.avatarUrl} alt="" /> : null}
-                      <AvatarFallback
-                        className={cn(
-                          "bg-gradient-to-br text-[9px] font-semibold",
-                          getAvatarGradient(member.id),
-                        )}
-                      >
-                        {getInitials(member.name)}
-                      </AvatarFallback>
-                    </Avatar>
-                    <span className="truncate">{member.name}</span>
-                    <Check
-                      className={cn("ml-auto size-3.5", assigned ? "opacity-100" : "opacity-0")}
-                      aria-hidden="true"
-                    />
-                  </CommandItem>
-                );
-              })}
-            </CommandGroup>
-          </CommandList>
-        </Command>
-      </PopoverContent>
-    </Popover>
+    <AssigneePicker
+      boardId={board.id}
+      value={task.assignees}
+      onChange={onAssigneesChange}
+      canAssignOthers={canAssignOthers}
+      currentUser={currentUser}
+    />
   );
 }
 
@@ -439,10 +345,10 @@ function DetailsFields(props: TaskMetadataProps) {
       <MetadataRow label="Assignees">
         <AssigneesField
           task={props.task}
-          members={props.members}
+          board={props.board}
           currentUser={props.currentUser}
           canAssignOthers={props.canAssignOthers}
-          onToggleAssignee={props.onToggleAssignee}
+          onAssigneesChange={props.onAssigneesChange}
         />
       </MetadataRow>
       <MetadataRow label="Priority">
@@ -522,10 +428,10 @@ export function TaskMetadata(props: TaskMetadataProps) {
         <AccordionRow value="assignees" title="Assignees">
           <AssigneesField
             task={props.task}
-            members={props.members}
+            board={props.board}
             currentUser={props.currentUser}
             canAssignOthers={props.canAssignOthers}
-            onToggleAssignee={props.onToggleAssignee}
+            onAssigneesChange={props.onAssigneesChange}
           />
         </AccordionRow>
         <AccordionRow value="priority" title="Priority">

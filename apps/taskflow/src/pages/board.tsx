@@ -26,7 +26,6 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { usePermissions } from "@/hooks/use-permissions";
 import { ACTIONS } from "@/permissions/policy";
-import { useBoardMembers } from "@/hooks/use-collab";
 import {
   useAddChecklistItem,
   useCreateTask,
@@ -71,49 +70,6 @@ function applyPendingMove(tasks: Task[], move: PendingMove | null): Task[] {
   if (!anchor) return [...rest, moved];
   const anchorIndex = rest.findIndex((item) => item.id === anchor.id);
   return [...rest.slice(0, anchorIndex), moved, ...rest.slice(anchorIndex)];
-}
-
-function BoardTaskActionsDrawer({
-  task,
-  boardId,
-  currentUserId,
-  canDeleteTask,
-  canAssignOthers,
-  onOpenChange,
-  onUpdateTask,
-  onDeleteTask,
-}: {
-  task: Task;
-  boardId: string;
-  currentUserId: string;
-  canDeleteTask: boolean;
-  canAssignOthers: boolean;
-  onOpenChange: (open: boolean) => void;
-  onUpdateTask: (taskId: string, changes: TaskChanges) => void;
-  onDeleteTask: (taskId: string) => void;
-}) {
-  const memberships = useBoardMembers(boardId);
-  const members = memberships
-    .filter((member) => member.isActive)
-    .map((member) => ({
-      id: member.userId,
-      name: member.name,
-      email: member.email,
-      avatarUrl: member.avatarUrl,
-    }));
-  return (
-    <TaskActionsDrawer
-      task={task}
-      members={members}
-      open
-      onOpenChange={onOpenChange}
-      onUpdateTask={onUpdateTask}
-      onDeleteTask={onDeleteTask}
-      canDeleteTask={canDeleteTask}
-      canAssignOthers={canAssignOthers}
-      currentUserId={currentUserId}
-    />
-  );
 }
 
 export default function BoardPage() {
@@ -459,17 +415,21 @@ export default function BoardPage() {
           open={newTaskOpen}
           onOpenChange={setNewTaskOpen}
           defaultStatus={newTaskStatus}
+          boardId={boardId}
           members={members}
+          currentUser={currentUser}
+          canAssignOthers={canAssignOthers}
           labels={labels}
           onCreateTask={handleCreateTask}
         />
       ) : null}
 
       {actionsTask ? (
-        <BoardTaskActionsDrawer
+        <TaskActionsDrawer
           task={actionsTask}
           boardId={boardId}
-          currentUserId={currentUser.id}
+          open
+          currentUser={currentUser}
           canDeleteTask={canDeleteTask}
           canAssignOthers={canAssignOthers}
           onOpenChange={(open) => {

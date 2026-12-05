@@ -1,5 +1,4 @@
 import { Check, Trash2 } from "lucide-react";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
   Drawer,
@@ -9,20 +8,16 @@ import {
   DrawerTitle,
 } from "@/components/ui/drawer";
 import { StatusIcon } from "@/components/shared/status-icon";
+import { AssigneePicker } from "@/components/task/assignee-picker";
 import { cn } from "@/lib/utils";
-import {
-  getAvatarGradient,
-  getInitials,
-  getPriorityLabel,
-  getTaskStatusLabel,
-} from "@/lib/task-utils";
+import { getPriorityLabel, getTaskStatusLabel } from "@/lib/task-utils";
 import { PRIORITIES, TASK_STATUSES } from "@/types/task";
 import type { Member, Task } from "@/types/task";
 import type { TaskChanges } from "./types";
 
 interface TaskActionsDrawerProps {
   task: Task | null;
-  members: Member[];
+  boardId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** INTEGRATION: persist the change through the update-task mutation. */
@@ -31,19 +26,19 @@ interface TaskActionsDrawerProps {
   onDeleteTask: (taskId: string) => void;
   canDeleteTask?: boolean;
   canAssignOthers?: boolean;
-  currentUserId: string;
+  currentUser: Member;
 }
 
 export function TaskActionsDrawer({
   task,
-  members,
+  boardId,
   open,
   onOpenChange,
   onUpdateTask,
   onDeleteTask,
   canDeleteTask = true,
   canAssignOthers = true,
-  currentUserId,
+  currentUser,
 }: TaskActionsDrawerProps) {
   return (
     <Drawer open={open} onOpenChange={onOpenChange} showSwipeHandle>
@@ -117,58 +112,15 @@ export function TaskActionsDrawer({
                 <h3 className="mb-2 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
                   Assign
                 </h3>
-                <div className="flex flex-wrap gap-1.5">
-                  {members
-                    .filter((member) => canAssignOthers || member.id === currentUserId)
-                    .map((member) => {
-                      const active = task.assignees.some((assignee) => assignee.id === member.id);
-                      const nextIds = canAssignOthers
-                        ? active
-                          ? task.assignees
-                              .filter((assignee) => assignee.id !== member.id)
-                              .map((assignee) => assignee.id)
-                          : [...task.assignees.map((assignee) => assignee.id), member.id]
-                        : active
-                          ? task.assignees
-                              .filter((assignee) => assignee.id !== currentUserId)
-                              .map((assignee) => assignee.id)
-                          : [...task.assignees.map((assignee) => assignee.id), currentUserId];
-                      return (
-                        <button
-                          key={member.id}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => onUpdateTask(task.id, { assigneeIds: nextIds })}
-                          className={cn(
-                            "inline-flex h-7 items-center gap-1.5 rounded-full border py-0.5 pr-2.5 pl-1 text-[11px] font-medium transition-colors",
-                            active
-                              ? "border-foreground/20 bg-foreground text-background"
-                              : "border-border text-muted-foreground hover:text-foreground",
-                          )}
-                        >
-                          <Avatar size="sm" className="size-5">
-                            {member.avatarUrl ? (
-                              <AvatarImage src={member.avatarUrl} alt={member.name} />
-                            ) : null}
-                            <AvatarFallback
-                              className={cn(
-                                "bg-gradient-to-br text-[9px] font-semibold",
-                                getAvatarGradient(member.id),
-                              )}
-                            >
-                              {getInitials(member.name)}
-                            </AvatarFallback>
-                          </Avatar>
-                          {member.name.split(" ")[0]}
-                        </button>
-                      );
-                    })}
-                </div>
-                {canAssignOthers ? null : (
-                  <p className="mt-2 text-[10px] text-muted-foreground">
-                    You can assign this task to yourself only.
-                  </p>
-                )}
+                <AssigneePicker
+                  boardId={boardId}
+                  value={task.assignees}
+                  onChange={(next) =>
+                    onUpdateTask(task.id, { assigneeIds: next.map((member) => member.id) })
+                  }
+                  canAssignOthers={canAssignOthers}
+                  currentUser={currentUser}
+                />
               </section>
 
               {canDeleteTask ? (

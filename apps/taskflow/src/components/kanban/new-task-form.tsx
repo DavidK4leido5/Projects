@@ -3,7 +3,6 @@ import { useFieldArray, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Plus, X } from "lucide-react";
 import { z } from "zod";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -24,13 +23,9 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { ResponsiveModal } from "@/components/shared/responsive-modal";
+import { AssigneePicker } from "@/components/task/assignee-picker";
 import { cn } from "@/lib/utils";
-import {
-  getAvatarGradient,
-  getInitials,
-  getPriorityLabel,
-  getTaskStatusLabel,
-} from "@/lib/task-utils";
+import { getPriorityLabel, getTaskStatusLabel } from "@/lib/task-utils";
 import { PRIORITIES, TASK_STATUSES, TASK_TYPES } from "@/types/task";
 import type { Member, Priority, TaskLabel, TaskStatus, TaskType } from "@/types/task";
 import type { NewTaskValues } from "./types";
@@ -85,7 +80,10 @@ interface NewTaskFormProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   defaultStatus: TaskStatus;
+  boardId: string;
   members: Member[];
+  currentUser: Member;
+  canAssignOthers: boolean;
   labels: TaskLabel[];
   /** INTEGRATION: replace with the create-task server action / API call, then revalidate the board. */
   onCreateTask: (values: NewTaskValues) => void;
@@ -95,7 +93,10 @@ export function NewTaskForm({
   open,
   onOpenChange,
   defaultStatus,
+  boardId,
   members,
+  currentUser,
+  canAssignOthers,
   labels,
   onCreateTask,
 }: NewTaskFormProps) {
@@ -323,46 +324,13 @@ export function NewTaskForm({
             render={({ field }) => (
               <FormItem>
                 <FormLabel>Assignees</FormLabel>
-                <div className="flex flex-wrap gap-1.5">
-                  {members.map((member) => {
-                    const active = field.value.includes(member.id);
-                    return (
-                      <button
-                        key={member.id}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() =>
-                          field.onChange(
-                            active
-                              ? field.value.filter((id) => id !== member.id)
-                              : [...field.value, member.id],
-                          )
-                        }
-                        className={cn(
-                          "inline-flex h-7 items-center gap-1.5 rounded-full border py-0.5 pr-2.5 pl-1 text-[11px] font-medium transition-colors",
-                          active
-                            ? "border-foreground/20 bg-foreground text-background"
-                            : "border-border text-muted-foreground hover:text-foreground",
-                        )}
-                      >
-                        <Avatar size="sm" className="size-5">
-                          {member.avatarUrl ? (
-                            <AvatarImage src={member.avatarUrl} alt={member.name} />
-                          ) : null}
-                          <AvatarFallback
-                            className={cn(
-                              "bg-gradient-to-br text-[9px] font-semibold",
-                              getAvatarGradient(member.id),
-                            )}
-                          >
-                            {getInitials(member.name)}
-                          </AvatarFallback>
-                        </Avatar>
-                        {member.name.split(" ")[0]}
-                      </button>
-                    );
-                  })}
-                </div>
+                <AssigneePicker
+                  boardId={boardId}
+                  value={members.filter((member) => field.value.includes(member.id))}
+                  onChange={(next) => field.onChange(next.map((member) => member.id))}
+                  canAssignOthers={canAssignOthers}
+                  currentUser={currentUser}
+                />
               </FormItem>
             )}
           />

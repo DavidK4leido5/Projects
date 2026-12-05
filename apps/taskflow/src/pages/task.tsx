@@ -1,5 +1,5 @@
 import { arrayMove } from "@dnd-kit/sortable";
-import { Suspense, useMemo } from "react";
+import { Suspense } from "react";
 import { useParams, useRouter } from "@/lib/navigation";
 import { toast } from "sonner";
 import {
@@ -24,7 +24,6 @@ import { TaskPageError, TaskPageSkeleton } from "@/components/task/task-page-sta
 import { TaskTopBar } from "@/components/task/task-top-bar";
 import { getChecklistCount, getTaskProgress } from "@/lib/task-utils";
 import { useCommentsUiStore } from "@/stores/comments-ui-store";
-import { useBoardMembers } from "@/hooks/use-collab";
 import { usePermissions } from "@/hooks/use-permissions";
 import { ACTIONS } from "@/permissions/policy";
 import type { Member, Priority, Task, TaskLabel, TaskStatus } from "@/types/task";
@@ -83,18 +82,6 @@ function TaskDetail({
   const setTaskLabels = useSetTaskLabels();
   const setTaskAssignees = useSetTaskAssignees();
   const permissions = usePermissions();
-  const boardMemberships = useBoardMembers(board.id);
-
-  const boardMembers = useMemo<Member[]>(() => {
-    return boardMemberships
-      .filter((member) => member.isActive !== false)
-      .map((member) => ({
-        id: member.userId,
-        name: member.name,
-        email: member.email,
-        avatarUrl: member.avatarUrl,
-      }));
-  }, [boardMemberships]);
   const currentUser = workspace.currentUser;
   const canUpdateField = (field: string) =>
     permissions.can(ACTIONS.taskUpdate, { boardId: board.id, changedFields: [field] });
@@ -168,17 +155,10 @@ function TaskDetail({
     );
   }
 
-  function toggleAssignee(member: Member) {
-    const canChange = canAssignOthers || (canAssignSelf && member.id === currentUser.id);
-    if (!canChange) return;
-    const assigned = task.assignees.some((assignee) => assignee.id === member.id);
-    const userIds = assigned
-      ? task.assignees
-          .filter((assignee) => assignee.id !== member.id)
-          .map((assignee) => assignee.id)
-      : [...task.assignees.map((assignee) => assignee.id), member.id];
+  function updateAssignees(assignees: Member[]) {
+    if (!canAssignOthers && !canAssignSelf) return;
     setTaskAssignees.mutate(
-      { taskId: task.id, userIds },
+      { taskId: task.id, userIds: assignees.map((member) => member.id) },
       { onError: (error) => toast.error(errorMessage(error, "Could not update assignees")) },
     );
   }
@@ -370,13 +350,12 @@ function TaskDetail({
                 task={task}
                 board={board}
                 labels={workspace.labels}
-                members={boardMembers}
                 currentUser={currentUser}
                 canAssignOthers={canAssignOthers}
                 canEditDeveloperFields={canEditDeveloperFields}
                 developerFieldsDisabledReason={developerFieldsDisabledReason}
                 onPullRequestUrlChange={updatePullRequestUrl}
-                onToggleAssignee={toggleAssignee}
+                onAssigneesChange={updateAssignees}
                 onPriorityChange={updatePriority}
                 onDueDateChange={updateDueDate}
                 onToggleLabel={toggleLabel}
@@ -397,13 +376,12 @@ function TaskDetail({
                 task={task}
                 board={board}
                 labels={workspace.labels}
-                members={boardMembers}
                 currentUser={currentUser}
                 canAssignOthers={canAssignOthers}
                 canEditDeveloperFields={canEditDeveloperFields}
                 developerFieldsDisabledReason={developerFieldsDisabledReason}
                 onPullRequestUrlChange={updatePullRequestUrl}
-                onToggleAssignee={toggleAssignee}
+                onAssigneesChange={updateAssignees}
                 onPriorityChange={updatePriority}
                 onDueDateChange={updateDueDate}
                 onToggleLabel={toggleLabel}
