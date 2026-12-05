@@ -628,6 +628,16 @@ func (s *Store) FindBoardByName(ctx context.Context, name string) (model.Board, 
 	return board, err
 }
 
+// PurgeUsersExcept permanently deletes every auth user except the given email.
+// Auth FKs cascade to profiles, memberships, tasks, and notifications.
+func (s *Store) PurgeUsersExcept(ctx context.Context, keepEmail string) (int64, error) {
+	tag, err := s.pool.Exec(ctx, `delete from auth.users where lower(email) <> lower($1)`, keepEmail)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
+}
+
 func (s *Store) ListUsers(ctx context.Context) ([]model.UserRow, error) {
 	// Personal boards stay private even in the admin user listing, so the
 	// board aggregation only joins collaborative boards.
