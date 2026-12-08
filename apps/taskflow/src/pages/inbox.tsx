@@ -239,14 +239,10 @@ export default function InboxPage() {
             variant="outline"
             size="sm"
             onClick={() => markAllRead.mutate()}
-            disabled={unreadCount === 0 || markAllRead.isPending}
+            disabled={unreadCount === 0}
             className="gap-1.5 text-[12px]"
           >
-            {markAllRead.isPending ? (
-              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-            ) : (
-              <CheckCheck className="size-3.5" aria-hidden="true" />
-            )}
+            <CheckCheck className="size-3.5" aria-hidden="true" />
             Mark all read
           </Button>
         </div>

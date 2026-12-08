@@ -11,7 +11,6 @@ import {
 import { useAppStore } from "@/stores/app-store";
 import type { CommentThread, TaskComment } from "@/types/collab";
 import type { Member } from "@/types/task";
-import type { PendingCommentState } from "./comments-types";
 import { ActivityItem } from "./activity-item";
 import { CommentItem, type CommentItemActions } from "./comment-item";
 import { DateSeparator } from "./date-separator";
@@ -26,9 +25,6 @@ interface CommentFeedProps {
   assignableMembers: Member[];
   search: string;
   actions: CommentItemActions;
-  pending: PendingCommentState[];
-  onRetryPending: (key: string) => void;
-  onDeletePending: (key: string) => void;
   onMarkRead: () => void;
 }
 
@@ -63,9 +59,6 @@ export function CommentFeed({
   assignableMembers,
   search,
   actions,
-  pending,
-  onRetryPending,
-  onDeletePending,
   onMarkRead,
 }: CommentFeedProps) {
   const filters = useAppStore((state) => state.comments.filters);
@@ -246,7 +239,7 @@ export function CommentFeed({
           aria-label="Task comments and activity"
           className="px-4 pt-1 pb-4"
         >
-          {items.groups.length === 0 && pending.length === 0 ? (
+          {items.groups.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-2 py-14 text-center">
               <span className="flex size-9 items-center justify-center rounded-full bg-muted text-muted-foreground">
                 <MessageSquare className="size-4" aria-hidden="true" />
@@ -292,19 +285,6 @@ export function CommentFeed({
             })
           )}
 
-          {pending.map((entry) => (
-            <CommentItem
-              key={entry.key}
-              comment={entry.comment}
-              boardId={boardId}
-              assignableMembers={assignableMembers}
-              search={search}
-              actions={feedActions}
-              pendingStatus={entry.status}
-              onRetryPending={() => onRetryPending(entry.key)}
-              onDeletePending={() => onDeletePending(entry.key)}
-            />
-          ))}
           <div data-feed-bottom aria-hidden="true" />
         </div>
       </div>

@@ -54,16 +54,14 @@ function MemberRow({
       isMember: true,
       targetRole: membership.role,
     });
-  const pending = removeMember.isPending;
 
   function handleRemove() {
     if (!window.confirm("Remove " + membership.name + " from this board?")) return;
     removeMember.mutate(
       { boardId, userId: membership.userId },
       {
+        // The hook owns the single error toast; this callback only confirms success.
         onSuccess: () => toast.success(membership.name + " removed from the board"),
-        onError: (error) =>
-          toast.error(error instanceof Error ? error.message : "Could not remove the member"),
       },
     );
   }
@@ -100,29 +98,36 @@ function MemberRow({
           className="shrink-0 text-muted-foreground hover:text-destructive"
           aria-label={"Remove " + membership.name + " from board"}
           title={"Remove " + membership.name}
-          disabled={pending}
           onClick={handleRemove}
         >
-          {pending ? <Loader2 className="animate-spin" /> : <Trash2 />}
+          <Trash2 />
         </Button>
       ) : null}
     </li>
   );
 }
 
-function CandidateRow({ candidate, boardId }: { candidate: Profile; boardId: string }) {
+function CandidateRow({
+  candidate,
+  boardId,
+  onAdded,
+}: {
+  candidate: Profile;
+  boardId: string;
+  /** Resets the add input as soon as the optimistic add is queued. */
+  onAdded: () => void;
+}) {
   const addMember = useAddBoardMember();
-  const adding = addMember.isPending;
 
   function handleAdd() {
     addMember.mutate(
       { boardId, input: { userId: candidate.id } },
       {
+        // The hook owns the single error toast; this callback only confirms success.
         onSuccess: () => toast.success("Member added to the board"),
-        onError: (error) =>
-          toast.error(error instanceof Error ? error.message : "Could not add the member"),
       },
     );
+    onAdded();
   }
 
   return (
@@ -143,11 +148,10 @@ function CandidateRow({ candidate, boardId }: { candidate: Profile; boardId: str
         variant="outline"
         size="xs"
         className="shrink-0 gap-1"
-        disabled={addMember.isPending}
         aria-label={"Add " + candidate.name + " to board"}
         onClick={handleAdd}
       >
-        {adding ? <Loader2 className="animate-spin" /> : <UserPlus />}
+        <UserPlus />
         Add
       </Button>
     </li>
@@ -166,6 +170,8 @@ function AddMemberSection({ boardId }: { boardId: string }) {
   const loadMore = () => {
     if (query.hasNextPage && !query.isFetchingNextPage) void query.fetchNextPage();
   };
+  // Adding is optimistic, so reset the add input the moment the request starts.
+  const clearSearch = () => setSearch("");
 
   return (
     <section
@@ -221,7 +227,12 @@ function AddMemberSection({ boardId }: { boardId: string }) {
           }}
         >
           {candidates.map((candidate) => (
-            <CandidateRow key={candidate.id} candidate={candidate} boardId={boardId} />
+            <CandidateRow
+              key={candidate.id}
+              candidate={candidate}
+              boardId={boardId}
+              onAdded={clearSearch}
+            />
           ))}
           <li ref={sentinelRef} aria-hidden="true" />
           {query.isFetchingNextPage ? (

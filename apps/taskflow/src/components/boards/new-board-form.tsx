@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { LayoutGrid, Loader2 } from "lucide-react";
+import { LayoutGrid } from "lucide-react";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { ResponsiveModal } from "@/components/shared/responsive-modal";
@@ -73,7 +73,6 @@ interface NewBoardFormProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   currentUser: Member;
-  pending?: boolean;
   /** Board kinds the signed-in role may create. USER accounts may only create personal boards. */
   allowedKinds?: BoardKind[];
   onCreateBoard: (input: NewBoardInput) => Promise<void> | void;
@@ -83,7 +82,6 @@ export function NewBoardForm({
   open,
   onOpenChange,
   currentUser,
-  pending = false,
   allowedKinds,
   onCreateBoard,
 }: NewBoardFormProps) {
@@ -133,20 +131,17 @@ export function NewBoardForm({
     onOpenChange(next);
   }
 
-  async function handleSubmit(input: NewBoardFormValues) {
-    try {
-      await onCreateBoard({
-        name: input.name,
-        description: input.description,
-        kind: kinds.includes(input.kind) ? input.kind : defaultKind,
-        icon: input.icon,
-        tint: input.tint,
-      });
-      form.reset(defaultValues);
-      onOpenChange(false);
-    } catch {
-      // The page owns the error toast; keep the form open so the user can retry.
-    }
+  function handleSubmit(input: NewBoardFormValues) {
+    // Optimistic: hand the mutation to the page and close right away. The page
+    // reconciles from the cache and toasts a single error if the request fails.
+    handleOpenChange(false);
+    onCreateBoard({
+      name: input.name,
+      description: input.description,
+      kind: kinds.includes(input.kind) ? input.kind : defaultKind,
+      icon: input.icon,
+      tint: input.tint,
+    });
   }
 
   return (
@@ -165,7 +160,6 @@ export function NewBoardForm({
             type="button"
             variant="ghost"
             size="sm"
-            disabled={pending}
             className="max-sm:h-11"
             onClick={() => handleOpenChange(false)}
           >
@@ -175,11 +169,9 @@ export function NewBoardForm({
             type="submit"
             form="new-board-form"
             size="sm"
-            disabled={pending}
             className="gap-1.5 bg-foreground px-3 text-background hover:bg-foreground/90 max-sm:h-11 max-sm:px-4"
           >
-            {pending ? <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> : null}
-            {pending ? "Creating…" : "Create board"}
+            Create board
           </Button>
         </div>
       }

@@ -13,7 +13,7 @@ import { useTaskPermissions } from "@/hooks/use-task-permissions";
 import { cn } from "@/lib/utils";
 import { getPriorityLabel, getTaskStatusLabel } from "@/lib/task-utils";
 import { PRIORITIES, TASK_STATUSES } from "@/types/task";
-import type { Member, Task } from "@/types/task";
+import type { Member, Priority, Task, TaskStatus } from "@/types/task";
 import type { TaskChanges } from "./types";
 
 interface TaskActionsDrawerProps {
@@ -51,6 +51,20 @@ export function TaskActionsDrawer({
     onUpdateTask(task.id, { assigneeIds: memberIds });
   }
 
+  function changeStatus(task: Task, status: TaskStatus) {
+    if (!canMove) return;
+    onUpdateTask(task.id, { status });
+    // Apply optimistically and close right away; the board card has already
+    // moved by the time the sheet animates out.
+    onOpenChange(false);
+  }
+
+  function changePriority(task: Task, priority: Priority) {
+    if (!canChangePriority) return;
+    onUpdateTask(task.id, { priority });
+    onOpenChange(false);
+  }
+
   return (
     <Drawer open={open} onOpenChange={onOpenChange} showSwipeHandle>
       <DrawerContent className="max-h-[85dvh]">
@@ -74,10 +88,7 @@ export function TaskActionsDrawer({
                           key={status}
                           type="button"
                           aria-pressed={active}
-                          onClick={() => {
-                            if (!canMove) return;
-                            onUpdateTask(task.id, { status });
-                          }}
+                          onClick={() => changeStatus(task, status)}
                           className={cn(
                             "flex h-9 items-center gap-2 rounded-lg border px-2 text-[13px] transition-colors",
                             active
@@ -113,10 +124,7 @@ export function TaskActionsDrawer({
                           key={priority}
                           type="button"
                           aria-pressed={active}
-                          onClick={() => {
-                            if (!canChangePriority) return;
-                            onUpdateTask(task.id, { priority });
-                          }}
+                          onClick={() => changePriority(task, priority)}
                           className={cn(
                             "inline-flex h-8 items-center rounded-lg border px-2.5 text-[12px] transition-colors",
                             active

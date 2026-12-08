@@ -67,12 +67,6 @@ export function BoardsPage({
   const updateBoard = useUpdateBoard();
   const deleteBoard = useDeleteBoard();
 
-  const pendingBoardId = updateBoard.isPending
-    ? updateBoard.variables?.id
-    : deleteBoard.isPending
-      ? deleteBoard.variables
-      : undefined;
-
   // Drop remembered view modes for boards that no longer exist.
   useEffect(() => {
     useAppStore.getState().pruneBoardViews(boards.map((board) => board.id));
@@ -153,17 +147,11 @@ export function BoardsPage({
   function handlePinToggle(boardId: string) {
     const board = boards.find((item) => item.id === boardId);
     if (!board) return;
-    updateBoard.mutate(
-      { id: boardId, input: { pinned: !board.pinned } },
-      { onError: () => toast.error("Could not update the board") },
-    );
+    updateBoard.mutate({ id: boardId, input: { pinned: !board.pinned } });
   }
 
   function handleRename(boardId: string, name: string) {
-    updateBoard.mutate(
-      { id: boardId, input: { name } },
-      { onError: () => toast.error("Could not rename the board") },
-    );
+    updateBoard.mutate({ id: boardId, input: { name } });
   }
 
   function handleToggleArchive(boardId: string) {
@@ -179,18 +167,13 @@ export function BoardsPage({
               description: board.name,
               action: {
                 label: "Undo",
-                onClick: () =>
-                  updateBoard.mutate(
-                    { id: boardId, input: { archived: false } },
-                    { onError: () => toast.error("Could not restore the board") },
-                  ),
+                onClick: () => updateBoard.mutate({ id: boardId, input: { archived: false } }),
               },
             });
           } else {
             toast.success("Board restored", { description: board.name });
           }
         },
-        onError: () => toast.error("Could not update the board"),
       },
     );
   }
@@ -200,24 +183,26 @@ export function BoardsPage({
     if (!board) return;
     deleteBoard.mutate(boardId, {
       onSuccess: () => toast.success("Board deleted", { description: board.name }),
-      onError: () => toast.error("Could not delete the board"),
     });
   }
 
-  async function handleCreateBoard(input: NewBoardInput) {
-    try {
-      await createBoard.mutateAsync({
+  function handleCreateBoard(input: NewBoardInput) {
+    // The dialog closes as soon as validation passes; the hook owns the
+    // optimistic cache insert and this callback only reports the outcome.
+    createBoard.mutate(
+      {
         name: input.name,
         description: input.description,
         kind: isUser ? "personal" : input.kind,
         tint: input.tint,
         icon: input.icon,
-      });
-      toast.success("Board created", { description: input.name });
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not create the board");
-      throw error;
-    }
+      },
+      {
+        // The hook owns the optimistic cache insert and the single error toast;
+        // this callback only confirms success.
+        onSuccess: () => toast.success("Board created", { description: input.name }),
+      },
+    );
   }
 
   const newBoardButton = canCreateBoard ? (
@@ -226,7 +211,6 @@ export function BoardsPage({
       onClick={openNewBoard}
       onPointerEnter={prefetchNewBoardForm}
       onFocus={prefetchNewBoardForm}
-      disabled={createBoard.isPending}
       className="h-11 gap-1.5 bg-foreground px-3.5 text-background hover:bg-foreground/90 sm:h-8"
     >
       <Plus className="size-3.5" aria-hidden="true" />
@@ -290,11 +274,7 @@ export function BoardsPage({
           onSortChange={(next: BoardSort) => onParamsChange({ sort: next })}
         />
 
-        <section
-          aria-label="Boards list"
-          aria-busy={pendingBoardId !== undefined}
-          className="min-w-0"
-        >
+        <section aria-label="Boards list" className="min-w-0">
           {hasNoBoards ? (
             <EmptyState
               icon={LayoutGrid}
@@ -345,7 +325,6 @@ export function BoardsPage({
                 <BoardCard
                   key={board.id}
                   board={board}
-                  pending={pendingBoardId === board.id}
                   canManage={can(ACTIONS.boardUpdate, { boardId: board.id })}
                   onPinToggle={handlePinToggle}
                   onRename={handleRename}
@@ -364,7 +343,6 @@ export function BoardsPage({
                   <BoardRow
                     key={board.id}
                     board={board}
-                    pending={pendingBoardId === board.id}
                     className={cn(index > 0 && "border-t border-border/60")}
                     canManage={can(ACTIONS.boardUpdate, { boardId: board.id })}
                     onPinToggle={handlePinToggle}
@@ -393,7 +371,6 @@ export function BoardsPage({
               if (!open) closeNewBoard();
             }}
             currentUser={currentUser}
-            pending={createBoard.isPending}
             allowedKinds={allowedBoardKinds}
             onCreateBoard={handleCreateBoard}
           />

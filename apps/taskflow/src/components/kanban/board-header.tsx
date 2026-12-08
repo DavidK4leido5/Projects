@@ -59,7 +59,9 @@ export function BoardHeader({
   const kindLabel = board.kind.charAt(0).toUpperCase() + board.kind.slice(1);
   const isPersonal = isPersonalBoard(board);
   const memberList = members ?? board.members;
-  const memberCount = board.memberCount ?? memberList.length;
+  // The board record's memberCount is a server snapshot; the live member query
+  // is what optimistic add/remove updates, so prefer its length when provided.
+  const memberCount = members ? memberList.length : (board.memberCount ?? memberList.length);
 
   return (
     <div className="flex flex-col gap-2.5">

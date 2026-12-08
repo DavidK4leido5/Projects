@@ -3,7 +3,6 @@ import { useAdminUsersParams } from "@/lib/board-view-params";
 import { useSearchDraft } from "@/components/boards/use-search-draft";
 import { Plus, Search, ShieldCheck, Users } from "lucide-react";
 import { toast } from "sonner";
-import { ApiError } from "@/lib/api";
 import { AccessDenied, RoleBadge } from "@/components/permissions";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -37,6 +36,7 @@ import {
 } from "@/hooks/use-users";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useWorkspace } from "@/hooks/use-workspace";
+import { notifyMutationError } from "@/lib/optimistic";
 import { getAvatarGradient, getInitials } from "@/lib/task-utils";
 import type { Role } from "@/permissions/policy";
 import type { AdminUser } from "@/types/collab";
@@ -51,11 +51,6 @@ const ROLE_OPTIONS: Array<{ value: Role; label: string }> = [
 
 function roleLabel(role: Role): string {
   return ROLE_OPTIONS.find((option) => option.value === role)?.label ?? role;
-}
-
-function reportError(error: unknown, fallback: string) {
-  if (error instanceof ApiError && (error.status === 403 || error.status === 404)) return;
-  toast.error(error instanceof Error ? error.message : fallback);
 }
 
 function UserAvatar({ user }: { user: AdminUser }) {
@@ -106,21 +101,16 @@ function CreateUserDialog({ open, onOpenChange }: CreateUserDialogProps) {
     setRole("USER");
   }
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    try {
-      await createUser.mutateAsync({
-        email: email.trim(),
-        name: name.trim(),
-        password,
-        role,
-      });
-      toast.success("User created");
-      reset();
-      onOpenChange(false);
-    } catch (error) {
-      reportError(error, "Could not create the user");
-    }
+    // Optimistic: close immediately, the request finishes in the background.
+    const input = { email: email.trim(), name: name.trim(), password, role };
+    reset();
+    onOpenChange(false);
+    void createUser.mutateAsync(input).then(
+      () => toast.success("User created"),
+      (error) => notifyMutationError(error, "Could not create the user"),
+    );
   }
 
   return (
@@ -196,9 +186,7 @@ function CreateUserDialog({ open, onOpenChange }: CreateUserDialogProps) {
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button type="submit" disabled={createUser.isPending}>
-              {createUser.isPending ? "Creating…" : "Create user"}
-            </Button>
+            <Button type="submit">Create user</Button>
           </DialogFooter>
         </form>
       </DialogContent>
@@ -224,15 +212,14 @@ function AssignBoardsDialog({ user, onOpenChange }: AssignBoardsDialogProps) {
     );
   }
 
-  async function save() {
+  function save() {
     if (!user) return;
-    try {
-      await updateBoards.mutateAsync({ userId: user.id, boardIds: selected });
-      toast.success("Board access updated");
-      onOpenChange(false);
-    } catch (error) {
-      reportError(error, "Could not update board access");
-    }
+    const { id } = user;
+    onOpenChange(false);
+    void updateBoards.mutateAsync({ userId: id, boardIds: selected }).then(
+      () => toast.success("Board access updated"),
+      (error) => notifyMutationError(error, "Could not update board access"),
+    );
   }
 
   return (
@@ -271,8 +258,8 @@ function AssignBoardsDialog({ user, onOpenChange }: AssignBoardsDialogProps) {
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button type="button" onClick={() => void save()} disabled={updateBoards.isPending}>
-            {updateBoards.isPending ? "Saving…" : "Save access"}
+          <Button type="button" onClick={save}>
+            Save access
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -321,22 +308,23 @@ export default function AdminUsersPage() {
     );
   }
 
-  async function changeRole(user: AdminUser, role: Role) {
+  function changeRole(user: AdminUser, role: Role) {
     if (user.id === currentUser.id) {
       toast.error("You cannot change your own role.");
       return;
     }
     if (!window.confirm(`Change ${user.name || user.email} to ${roleLabel(role)}?`)) return;
-    try {
-      await updateUser.mutateAsync({ userId: user.id, input: { role } });
-      keepPageInRange();
-      toast.success("Role updated");
-    } catch (error) {
-      reportError(error, "Could not update the role");
-    }
+    // Optimistic: the row changes now, the request runs in the background.
+    void updateUser.mutateAsync({ userId: user.id, input: { role } }).then(
+      () => {
+        keepPageInRange();
+        toast.success("Role updated");
+      },
+      (error) => notifyMutationError(error, "Could not update the role"),
+    );
   }
 
-  async function changeActive(user: AdminUser, isActive: boolean) {
+  function changeActive(user: AdminUser, isActive: boolean) {
     if (user.id === currentUser.id) {
       toast.error("You cannot deactivate your own account.");
       return;
@@ -344,16 +332,16 @@ export default function AdminUsersPage() {
     if (!window.confirm(`${isActive ? "Activate" : "Deactivate"} ${user.name || user.email}?`)) {
       return;
     }
-    try {
-      await updateUser.mutateAsync({ userId: user.id, input: { isActive } });
-      keepPageInRange();
-      toast.success(isActive ? "User activated" : "User deactivated");
-    } catch (error) {
-      reportError(error, "Could not update the user");
-    }
+    void updateUser.mutateAsync({ userId: user.id, input: { isActive } }).then(
+      () => {
+        keepPageInRange();
+        toast.success(isActive ? "User activated" : "User deactivated");
+      },
+      (error) => notifyMutationError(error, "Could not update the user"),
+    );
   }
 
-  async function removeUser(user: AdminUser) {
+  function removeUser(user: AdminUser) {
     if (user.id === currentUser.id) {
       toast.error("You cannot delete your own account.");
       return;
@@ -362,13 +350,13 @@ export default function AdminUsersPage() {
       !window.confirm(`Deactivate ${user.name || user.email}? They will lose access immediately.`)
     )
       return;
-    try {
-      await deleteUser.mutateAsync(user.id);
-      keepPageInRange();
-      toast.success("User deactivated");
-    } catch (error) {
-      reportError(error, "Could not deactivate the user");
-    }
+    void deleteUser.mutateAsync(user.id).then(
+      () => {
+        keepPageInRange();
+        toast.success("User deactivated");
+      },
+      (error) => notifyMutationError(error, "Could not deactivate the user"),
+    );
   }
 
   return (
@@ -519,8 +507,8 @@ export default function AdminUsersPage() {
                       <td className="px-3 py-2.5">
                         <Select
                           value={user.role}
-                          onValueChange={(value) => void changeRole(user, value as Role)}
-                          disabled={isSelf || updateUser.isPending}
+                          onValueChange={(value) => changeRole(user, value as Role)}
+                          disabled={isSelf}
                         >
                           <SelectTrigger
                             size="sm"
@@ -542,8 +530,8 @@ export default function AdminUsersPage() {
                         <div className="flex items-center gap-2">
                           <Switch
                             checked={user.isActive}
-                            onCheckedChange={(checked) => void changeActive(user, checked)}
-                            disabled={isSelf || updateUser.isPending}
+                            onCheckedChange={(checked) => changeActive(user, checked)}
+                            disabled={isSelf}
                             aria-label={`Active status for ${user.email}`}
                           />
                           <span className="text-[11px] text-muted-foreground">
@@ -590,8 +578,8 @@ export default function AdminUsersPage() {
                             size="sm"
                             variant="ghost"
                             className="h-7 px-2 text-[11px] text-destructive hover:text-destructive"
-                            disabled={isSelf || deleteUser.isPending}
-                            onClick={() => void removeUser(user)}
+                            disabled={isSelf}
+                            onClick={() => removeUser(user)}
                           >
                             Deactivate
                           </Button>

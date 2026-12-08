@@ -5,7 +5,12 @@ import { AttachmentGrid } from "@/components/attachments/attachment-grid";
 import { AttachmentUploader } from "@/components/attachments/attachment-uploader";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useAddTaskAttachment, useDeleteAttachment, useTaskAttachments } from "@/hooks/use-collab";
+import {
+  isOptimisticId,
+  useAddTaskAttachment,
+  useDeleteAttachment,
+  useTaskAttachments,
+} from "@/hooks/use-collab";
 import { useWorkspace } from "@/hooks/use-workspace";
 import type { Attachment } from "@/types/collab";
 import type { Task } from "@/types/task";
@@ -66,28 +71,30 @@ export function TaskAttachments({ task, boardId, canEdit = true }: TaskAttachmen
 
   const canDelete = (attachment: Attachment) =>
     canEdit && (attachment.uploadedBy === currentUser.id || currentUser.role === "ADMIN");
+  // A temp row has no server id yet, so hide its delete affordance until the
+  // create request reconciles it (the hook exports the client-only prefix).
+  const canRemoveAttachment = (attachment: Attachment) =>
+    canDelete(attachment) && !isOptimisticId(attachment.id);
 
-  async function handleUploaded(descriptors: AttachmentDescriptor[]) {
+  function handleUploaded(descriptors: AttachmentDescriptor[]) {
     if (!canEdit) return;
-    try {
-      for (const descriptor of descriptors) {
-        await addAttachment.mutateAsync({ taskId: task.id, descriptor });
+    // Every file is already uploaded, so start each create immediately: all
+    // optimistic tiles appear at once. The uploader never waits on these.
+    const requests = descriptors.map((descriptor) =>
+      addAttachment.mutateAsync({ taskId: task.id, descriptor }),
+    );
+    void Promise.allSettled(requests).then((results) => {
+      if (results.every((result) => result.status === "fulfilled")) {
+        toast.success(descriptors.length === 1 ? "Attachment added" : "Attachments added");
       }
-      toast.success(descriptors.length === 1 ? "Attachment added" : "Attachments added");
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not save the attachment.");
-    }
+    });
   }
 
   function handleRemove(attachment: Attachment) {
-    if (!canDelete(attachment)) return;
+    if (!canDelete(attachment) || isOptimisticId(attachment.id)) return;
     deleteAttachment.mutate(
       { taskId: task.id, attachmentId: attachment.id },
-      {
-        onSuccess: () => toast.success("Attachment deleted"),
-        onError: (error) =>
-          toast.error(error instanceof Error ? error.message : "Could not delete the attachment."),
-      },
+      { onSuccess: () => toast.success("Attachment deleted") },
     );
   }
 
@@ -118,7 +125,11 @@ export function TaskAttachments({ task, boardId, canEdit = true }: TaskAttachmen
 
       <div className="mt-2.5">
         {attachments.length > 0 ? (
-          <AttachmentGrid attachments={attachments} onRemove={handleRemove} canRemove={canDelete} />
+          <AttachmentGrid
+            attachments={attachments}
+            onRemove={handleRemove}
+            canRemove={canRemoveAttachment}
+          />
         ) : canEdit ? (
           <AttachmentUploader
             boardId={boardId}

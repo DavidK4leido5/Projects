@@ -53,7 +53,6 @@ interface TaskTopBarProps {
   /** Omitted when the current board hides comment surfaces (personal boards). */
   onOpenComments?: () => void;
   commentCount?: number;
-  pending?: boolean;
   canDuplicate?: boolean;
   canDelete?: boolean;
   canUpdateStatus?: boolean;
@@ -65,7 +64,6 @@ function TaskActionsMenu({
   onDuplicate,
   onCopyLink,
   onDelete,
-  pending,
   canDuplicate = true,
   canDelete = true,
 }: {
@@ -74,7 +72,6 @@ function TaskActionsMenu({
   onDuplicate: () => void;
   onCopyLink: () => void;
   onDelete: () => void;
-  pending?: boolean;
   canDuplicate?: boolean;
   canDelete?: boolean;
 }) {
@@ -92,7 +89,7 @@ function TaskActionsMenu({
       </DropdownMenuTrigger>
       <DropdownMenuContent align={align} className="min-w-40">
         {canDuplicate ? (
-          <DropdownMenuItem onClick={onDuplicate} disabled={pending}>
+          <DropdownMenuItem onClick={onDuplicate}>
             <Copy aria-hidden="true" />
             Duplicate
           </DropdownMenuItem>
@@ -104,7 +101,7 @@ function TaskActionsMenu({
         {canDelete ? (
           <>
             <DropdownMenuSeparator />
-            <DropdownMenuItem variant="destructive" onClick={onDelete} disabled={pending}>
+            <DropdownMenuItem variant="destructive" onClick={onDelete}>
               <Trash2 aria-hidden="true" />
               Delete
             </DropdownMenuItem>
@@ -211,7 +208,6 @@ export function TaskTopBar({
   onDelete,
   onOpenComments,
   commentCount,
-  pending,
   canDuplicate = true,
   canDelete = true,
   canUpdateStatus = true,
@@ -250,7 +246,6 @@ export function TaskTopBar({
             onDuplicate={onDuplicate}
             onCopyLink={onCopyLink}
             onDelete={onDelete}
-            pending={pending}
             canDuplicate={canDuplicate}
             canDelete={canDelete}
           />
@@ -276,7 +271,7 @@ export function TaskTopBar({
           <TaskStatusSelect
             status={task.status}
             onStatusChange={onStatusChange}
-            disabled={pending || !canUpdateStatus}
+            disabled={!canUpdateStatus}
           />
           <Separator orientation="vertical" className="mx-1 h-4" />
           <div className="flex items-center gap-0.5">
@@ -314,7 +309,6 @@ export function TaskTopBar({
             onDuplicate={onDuplicate}
             onCopyLink={onCopyLink}
             onDelete={onDelete}
-            pending={pending}
             canDuplicate={canDuplicate}
             canDelete={canDelete}
           />

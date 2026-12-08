@@ -220,10 +220,13 @@ function BoardView({ boardId }: { boardId: string }) {
     setNewTaskOpen(true);
   }
 
-  async function handleCreateTask(values: NewTaskValues) {
+  function handleCreateTask(values: NewTaskValues) {
     if (!canCreateTask) return;
-    try {
-      await createTaskWithDetails.mutateAsync({
+    // Fire-and-forget: the hook inserts the optimistic task row, rolls back
+    // and toasts on failure. The form has already closed by the time the
+    // request resolves.
+    createTaskWithDetails.mutate(
+      {
         boardId,
         title: values.title,
         subtitle: values.subtitle,
@@ -238,11 +241,9 @@ function BoardView({ boardId }: { boardId: string }) {
         checklistLabels: values.checklist
           .map((item) => item.label.trim())
           .filter((label) => label.length > 0),
-      });
-      toast.success("Task created");
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not create the task");
-    }
+      },
+      { onSuccess: () => toast.success("Task created") },
+    );
   }
 
   function handleMoveTask(taskId: string, status: TaskStatus, index: number) {
@@ -271,25 +272,21 @@ function BoardView({ boardId }: { boardId: string }) {
 
   function handleDeleteTask(taskId: string) {
     if (!canDeleteTask) return;
-    deleteTask.mutate(taskId, {
-      onSuccess: () => toast.success("Task deleted"),
-      onError: () => toast.error("Could not delete the task"),
-    });
+    // The drawer closes itself and the card disappears optimistically; the
+    // hook owns rollback and the single error toast.
+    deleteTask.mutate(taskId, { onSuccess: () => toast.success("Task deleted") });
   }
 
   function handleBoardAction(action: BoardMenuAction) {
     if (!canManageBoard) return;
     if (action === "archive") {
-      updateBoard.mutate(
-        { id: boardId, input: { archived: true } },
-        {
-          onSuccess: () => {
-            toast.success("Board archived");
-            router.push("/boards");
-          },
-          onError: () => toast.error("Could not archive the board"),
-        },
+      // Leave immediately; the optimistic workspace cache drops the board and
+      // the hook rolls back + toasts if the request fails.
+      void updateBoard.mutateAsync({ id: boardId, input: { archived: true } }).then(
+        () => toast.success("Board archived"),
+        () => undefined,
       );
+      router.push("/boards");
       return;
     }
     toast.info("That board setting is not wired up yet");

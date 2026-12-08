@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { dueTone, formatDueDate, getChecklistCount, getTaskProgress } from "@/lib/task-utils";
 import { useCanViewComments } from "@/hooks/use-task-permissions";
+import { isTempId } from "@/lib/optimistic";
 import { useAppStore } from "@/stores/app-store";
 import type { Task } from "@/types/task";
 
@@ -52,6 +53,7 @@ export function TaskCard({
   // Personal boards have no comment surfaces at all; the task page and the
   // drawer read the same policy so there is one source of truth.
   const canViewComments = useCanViewComments(boardId);
+  const creating = isTempId(task.id);
   const href = `/boards/${boardId}/tasks/${task.id}`;
   const linkState = boardHref ? { boardHref } : undefined;
   const labels = Array.from(new Map(task.labels.map((label) => [label.id, label])).values());
@@ -78,8 +80,11 @@ export function TaskCard({
         <Link
           href={href}
           state={linkState}
+          aria-disabled={creating || undefined}
+          tabIndex={creating ? -1 : undefined}
           className="min-w-0 flex-1 rounded-sm outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-ring/60"
-          aria-label={`Open task: ${task.title}`}
+          aria-label={creating ? `Saving task: ${task.title}` : `Open task: ${task.title}`}
+          onClick={creating ? (event) => event.preventDefault() : undefined}
         >
           <p
             className={cn(
@@ -98,18 +103,20 @@ export function TaskCard({
         {isDone ? (
           <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-emerald-500" aria-label="Done" />
         ) : null}
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-xs"
-          aria-label={`Actions for ${task.title}`}
-          onClick={() => onActions(task)}
-          onPointerEnter={onActionsIntent}
-          onFocus={onActionsIntent}
-          className="relative z-10 -mr-1.5 -mt-1 shrink-0 text-muted-foreground opacity-0 transition-opacity group-focus-within/card:opacity-100 group-hover/card:opacity-100 max-lg:opacity-100"
-        >
-          <MoreHorizontal />
-        </Button>
+        {creating ? null : (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            aria-label={`Actions for ${task.title}`}
+            onClick={() => onActions(task)}
+            onPointerEnter={onActionsIntent}
+            onFocus={onActionsIntent}
+            className="relative z-10 -mr-1.5 -mt-1 shrink-0 text-muted-foreground opacity-0 transition-opacity group-focus-within/card:opacity-100 group-hover/card:opacity-100 max-lg:opacity-100"
+          >
+            <MoreHorizontal />
+          </Button>
+        )}
       </div>
 
       {total > 0 ? (
@@ -181,7 +188,7 @@ export function TaskCard({
             {task.attachmentsCount}
           </span>
         ) : null}
-        {canViewComments ? (
+        {canViewComments && !creating ? (
           <button
             type="button"
             onClick={(event) => {
@@ -240,7 +247,11 @@ export function SortableTaskCard({
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: task.id, data: { type: "task", status: task.status }, disabled: !canDrag });
+  } = useSortable({
+    id: task.id,
+    data: { type: "task", status: task.status },
+    disabled: !canDrag || isTempId(task.id),
+  });
 
   return (
     <div

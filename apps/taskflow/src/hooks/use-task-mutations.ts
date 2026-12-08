@@ -1,7 +1,19 @@
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import { toast } from "sonner";
 import { taskflowApi } from "@/lib/api";
+import type { ApiTask } from "@/lib/api";
+import {
+  buildTempTask,
+  insertTask,
+  mapApiChecklistItem,
+  mapApiTask,
+  notifyMutationError,
+  replaceTaskById,
+  restoreWorkspace,
+  snapshotWorkspace,
+  updateWorkspace,
+} from "@/lib/optimistic";
 import { invalidateWorkspace } from "@/lib/query-invalidation";
 import { queryKeys } from "@/lib/query-keys";
 import {
@@ -363,16 +375,36 @@ export function useTaskMutations(): TaskMutations {
   );
 }
 
+/** Structural row type returned by the checklist API (ApiChecklistItem is private). */
+interface CreatedChecklistItem {
+  id: string;
+  label: string;
+  completed: boolean;
+  commitSha: string | null;
+}
+
+interface CreateTaskDetailsState {
+  tempId: string;
+  checklist: CreatedChecklistItem[];
+}
+
 /**
  * Create a task plus its checklist, labels, and assignees in one mutation.
- * Details are applied sequentially (the API has no batch endpoint) and the
- * workspace is invalidated once at the end instead of after every step.
+ *
+ * A temporary task row (temp- id) is inserted into the workspace cache before
+ * the request starts, so the board shows it immediately. Details are applied
+ * sequentially (the API has no batch endpoint); the temporary row is replaced
+ * with the confirmed server row once the last step resolves. On failure the
+ * temporary row is rolled back and a single error toast is shown.
  */
 export function useCreateTaskWithDetails() {
   const queryClient = useQueryClient();
+  const pending = useRef(new WeakMap<CreateTaskDetailsInput, CreateTaskDetailsState>());
+
   return useMutation({
-    mutationFn: async (input: CreateTaskDetailsInput) => {
-      const { task } = await taskflowApi.createTask({
+    mutationFn: async (input: CreateTaskDetailsInput): Promise<ApiTask> => {
+      const state = pending.current.get(input);
+      const created = await taskflowApi.createTask({
         boardId: input.boardId,
         title: input.title,
         subtitle: input.subtitle,
@@ -383,16 +415,61 @@ export function useCreateTaskWithDetails() {
         pullRequestUrl: input.pullRequestUrl,
         dueAt: input.dueAt ?? null,
       });
+      let task = created.task;
+      const checklist: CreatedChecklistItem[] = [];
       for (const label of input.checklistLabels ?? []) {
-        await taskflowApi.addChecklistItem(task.id, label);
+        const { item } = await taskflowApi.addChecklistItem(task.id, label);
+        checklist.push(item);
       }
       if (input.labelIds && input.labelIds.length > 0) {
-        await taskflowApi.setTaskLabels(task.id, input.labelIds);
+        task = (await taskflowApi.setTaskLabels(task.id, input.labelIds)).task;
       }
       if (input.assigneeIds && input.assigneeIds.length > 0) {
-        await taskflowApi.setTaskAssignees(task.id, input.assigneeIds);
+        task = (await taskflowApi.setTaskAssignees(task.id, input.assigneeIds)).task;
       }
+      if (state) state.checklist = checklist;
       return task;
+    },
+    onMutate: async (input) => {
+      await queryClient.cancelQueries({ queryKey: queryKeys.workspaceRoot });
+      const snapshot = snapshotWorkspace(queryClient);
+      let tempId: string | undefined;
+      updateWorkspace(queryClient, (workspace) => {
+        const task = buildTempTask(workspace, {
+          boardId: input.boardId,
+          title: input.title,
+          subtitle: input.subtitle,
+          description: input.description,
+          status: input.status,
+          priority: input.priority,
+          taskType: input.taskType,
+          pullRequestUrl: input.pullRequestUrl,
+          dueDate: input.dueAt ? input.dueAt.slice(0, 10) : undefined,
+          labelIds: input.labelIds,
+          assigneeIds: input.assigneeIds,
+          checklistLabels: input.checklistLabels,
+        });
+        tempId = task.id;
+        return insertTask(workspace, task);
+      });
+      if (tempId) pending.current.set(input, { tempId, checklist: [] });
+      return { snapshot };
+    },
+    onError: (error, _input, state) => {
+      restoreWorkspace(queryClient, state?.snapshot);
+      invalidateWorkspace(queryClient);
+      notifyMutationError(error, "Could not create the task");
+    },
+    onSuccess: (task, input) => {
+      const state = pending.current.get(input);
+      pending.current.delete(input);
+      if (!state) return;
+      updateWorkspace(queryClient, (workspace) =>
+        replaceTaskById(workspace, state.tempId, {
+          ...mapApiTask(task, workspace),
+          checklist: state.checklist.map(mapApiChecklistItem),
+        }),
+      );
     },
     onSettled: () => invalidateWorkspace(queryClient),
   });

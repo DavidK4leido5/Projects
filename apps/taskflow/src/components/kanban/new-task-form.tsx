@@ -112,24 +112,28 @@ export function NewTaskForm({
   }, [open, defaultStatus, form]);
 
   function onSubmit(values: NewTaskFormValues) {
-    // INTEGRATION: onCreateTask should call the create-task mutation and revalidate.
-    onCreateTask({
-      title: values.title.trim(),
-      subtitle: values.subtitle.trim() || undefined,
-      description: values.description.trim() || undefined,
-      status: values.status,
-      priority: values.priority,
-      taskType: values.taskType,
-      pullRequestUrl:
-        values.taskType === "developer" ? values.pullRequestUrl.trim() || undefined : undefined,
-      dueDate: values.dueDate ? new Date(`${values.dueDate}T12:00:00`).toISOString() : undefined,
-      assigneeIds: values.assigneeIds,
-      labelIds: values.labelIds,
-      checklist: values.checklist
-        .filter((item) => item.label.trim().length > 0)
-        .map((item) => ({ label: item.label.trim(), completed: item.completed })),
-    });
-    onOpenChange(false);
+    // The create request runs in the background; validation already passed, so
+    // the modal closes immediately and never waits on the network.
+    try {
+      onCreateTask({
+        title: values.title.trim(),
+        subtitle: values.subtitle.trim() || undefined,
+        description: values.description.trim() || undefined,
+        status: values.status,
+        priority: values.priority,
+        taskType: values.taskType,
+        pullRequestUrl:
+          values.taskType === "developer" ? values.pullRequestUrl.trim() || undefined : undefined,
+        dueDate: values.dueDate ? new Date(`${values.dueDate}T12:00:00`).toISOString() : undefined,
+        assigneeIds: values.assigneeIds,
+        labelIds: values.labelIds,
+        checklist: values.checklist
+          .filter((item) => item.label.trim().length > 0)
+          .map((item) => ({ label: item.label.trim(), completed: item.completed })),
+      });
+    } finally {
+      onOpenChange(false);
+    }
   }
 
   return (

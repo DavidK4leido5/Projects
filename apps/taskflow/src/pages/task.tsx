@@ -1,5 +1,5 @@
 import { arrayMove } from "@dnd-kit/sortable";
-import { Suspense } from "react";
+import { Suspense, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { useParams, useRouter } from "@/lib/navigation";
 import { toast } from "sonner";
@@ -33,26 +33,35 @@ import { useTaskPermissions } from "@/hooks/use-task-permissions";
 import type { Member, Priority, Task, TaskLabel, TaskStatus } from "@/types/task";
 import type { Board } from "@/types/board";
 
-function errorMessage(error: unknown, fallback: string): string {
-  return error instanceof Error && error.message ? error.message : fallback;
-}
-
 export default function TaskPage() {
   const params = useParams<{ boardId: string; taskId: string }>();
   const boardId = params.boardId;
   const taskId = params.taskId;
   const location = useLocation();
   const workspace = useWorkspace();
+  // Set the moment a delete starts: the optimistic cache removal can land
+  // before the transition navigation commits, so this keeps the "task not
+  // found" state from flashing on the way out.
+  const [leaving, setLeaving] = useState(false);
   const board = workspace.boards.find((item) => item.id === boardId);
   const task = workspace.tasks.find((item) => item.id === taskId && item.boardId === boardId);
   const boardHref =
     (location.state as { boardHref?: string } | null)?.boardHref ?? `/boards/${boardId}`;
 
   if (!board || !task) {
+    if (leaving) return <div aria-busy="true" className="min-h-[60vh] flex-1" />;
     return <TaskUnavailable boardId={boardId} boardName={board?.name} boardHref={boardHref} />;
   }
 
-  return <TaskDetail board={board} task={task} workspace={workspace} boardHref={boardHref} />;
+  return (
+    <TaskDetail
+      board={board}
+      task={task}
+      workspace={workspace}
+      boardHref={boardHref}
+      onDeleteStart={() => setLeaving(true)}
+    />
+  );
 }
 
 function TaskDetail({
@@ -60,11 +69,14 @@ function TaskDetail({
   task: serverTask,
   workspace,
   boardHref,
+  onDeleteStart,
 }: {
   board: Board;
   task: Task;
   workspace: ReturnType<typeof useWorkspace>;
   boardHref: string;
+  /** Marks the page as leaving so the delete never flashes "task not found". */
+  onDeleteStart: () => void;
 }) {
   const router = useRouter();
   const { moveTask, patchTask, setAssignees, toggleChecklistItem } = useTaskMutations();
@@ -102,8 +114,6 @@ function TaskDetail({
   const developerFieldsDisabledReason = canEditDeveloperFields
     ? undefined
     : "Only assignees can edit developer fields.";
-
-  const actionPending = deleteTask.isPending || createTask.isPending;
 
   function updateTitle(title: string) {
     if (!canEditTitle) return;
@@ -153,10 +163,7 @@ function TaskDetail({
     const labelIds = active
       ? task.labels.filter((item) => item.id !== label.id).map((item) => item.id)
       : [...task.labels.map((item) => item.id), label.id];
-    setTaskLabels.mutate(
-      { taskId: task.id, labelIds },
-      { onError: (error) => toast.error(errorMessage(error, "Could not update labels")) },
-    );
+    setTaskLabels.mutate({ taskId: task.id, labelIds });
   }
 
   async function toggleChecklistItemById(itemId: string, completed: boolean) {
@@ -172,42 +179,28 @@ function TaskDetail({
   function addChecklistItems(labels: string[]) {
     if (!canManageChecklist) return;
     for (const label of labels) {
-      addChecklistItem.mutate(
-        { taskId: task.id, label },
-        { onError: (error) => toast.error(errorMessage(error, "Could not add checklist items")) },
-      );
+      addChecklistItem.mutate({ taskId: task.id, label });
     }
   }
 
   function updateChecklistItemLabel(itemId: string, label: string) {
     if (!canManageChecklist) return;
-    updateChecklistItem.mutate(
-      { id: itemId, input: { label } },
-      { onError: (error) => toast.error(errorMessage(error, "Could not update the checklist")) },
-    );
+    updateChecklistItem.mutate({ id: itemId, input: { label } });
   }
 
   function updateChecklistCommit(itemId: string, commitSha: string) {
     if (!canManageChecklist || !canEditDeveloperFields) return;
-    updateChecklistItem.mutate(
-      { id: itemId, input: { commitSha } },
-      { onError: (error) => toast.error(errorMessage(error, "Could not save the commit")) },
-    );
+    updateChecklistItem.mutate({ id: itemId, input: { commitSha } });
   }
 
   function deleteChecklistItemById(itemId: string) {
     if (!canManageChecklist) return;
-    deleteChecklistItem.mutate(itemId, {
-      onError: (error) => toast.error(errorMessage(error, "Could not delete the checklist item")),
-    });
+    deleteChecklistItem.mutate(itemId);
   }
 
   function persistChecklistOrder(items: Task["checklist"]) {
     if (!canManageChecklist) return;
-    reorderChecklist.mutate(
-      { taskId: task.id, ids: items.map((item) => item.id) },
-      { onError: (error) => toast.error(errorMessage(error, "Could not reorder the checklist")) },
-    );
+    reorderChecklist.mutate({ taskId: task.id, ids: items.map((item) => item.id) });
   }
 
   function reorderChecklistItems(activeId: string, overId: string) {
@@ -242,7 +235,6 @@ function TaskDetail({
           toast.success("Task duplicated");
           router.push(`/boards/${board.id}/tasks/${created.id}`);
         },
-        onError: (error) => toast.error(errorMessage(error, "Could not duplicate the task")),
       },
     );
   }
@@ -263,13 +255,14 @@ function TaskDetail({
 
   function handleDelete() {
     if (!canDeleteTask) return;
-    deleteTask.mutate(task.id, {
-      onSuccess: () => {
-        toast.success("Task deleted");
-        router.push(boardHref);
-      },
-      onError: (error) => toast.error(errorMessage(error, "Could not delete the task")),
-    });
+    onDeleteStart();
+    // Fire the delete, then leave immediately: the optimistic hook removes the
+    // row, rolls back and shows the single error toast if the request fails.
+    void deleteTask.mutateAsync(task.id).then(
+      () => toast.success("Task deleted"),
+      () => undefined,
+    );
+    router.push(boardHref);
   }
 
   const boardTasks = workspace.tasks.filter((item) => item.boardId === board.id);
@@ -316,7 +309,6 @@ function TaskDetail({
         onDelete={handleDelete}
         onOpenComments={canViewComments ? openTaskComments : undefined}
         commentCount={canViewComments ? task.commentsCount : 0}
-        pending={actionPending}
         canDuplicate={canDuplicateTask}
         canDelete={canDeleteTask}
         canUpdateStatus={canUpdateStatus}

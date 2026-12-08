@@ -1,5 +1,4 @@
 import { Bell, UserPlus, Users } from "lucide-react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useWatchTask, useUnwatchTask } from "@/hooks/use-collab";
@@ -19,15 +18,12 @@ export function WatchersPopover({ taskId, thread, members, currentUserId }: Watc
   const unwatch = useUnwatchTask();
   const watcherIds = new Set(thread.watchers.map((watcher) => watcher.userId));
   const others = members.filter((member) => !watcherIds.has(member.id));
-  const pending = watch.isPending || unwatch.isPending;
 
   function toggleFollow() {
+    // The hook flips the thread cache immediately, reconciles on success, and
+    // rolls back with a single toast on failure.
     const mutation = thread.watching ? unwatch : watch;
-    mutation.mutate(taskId, {
-      onError: (error) => {
-        toast.error(error instanceof Error ? error.message : "Could not update watcher");
-      },
-    });
+    mutation.mutate(taskId);
   }
 
   return (
@@ -53,7 +49,6 @@ export function WatchersPopover({ taskId, thread, members, currentUserId }: Watc
             type="button"
             size="xs"
             variant={thread.watching ? "outline" : "default"}
-            disabled={pending}
             onClick={toggleFollow}
             className="h-6"
           >

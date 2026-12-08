@@ -27,13 +27,13 @@ import {
 import { Input } from "@/components/ui/input";
 import { getBoardInProgress, getBoardTaskTotal } from "@/lib/board-utils";
 import { getBoardIcon } from "@/lib/icon-map";
+import { isTempId } from "@/lib/optimistic";
 import { cn } from "@/lib/utils";
 import { isPersonalBoard, type Board } from "@/types/board";
 import { BOARD_KIND_LABEL, formatUpdatedAgo } from "./board-display";
 
 interface BoardActionsProps {
   board: Board;
-  pending?: boolean;
   onPinToggle?: (boardId: string) => void;
   onRenameRequest?: () => void;
   onToggleArchive?: (boardId: string) => void;
@@ -42,7 +42,6 @@ interface BoardActionsProps {
 
 function BoardActionsMenu({
   board,
-  pending,
   onPinToggle,
   onRenameRequest,
   onToggleArchive,
@@ -56,7 +55,6 @@ function BoardActionsMenu({
             type="button"
             variant="ghost"
             size="icon-sm"
-            disabled={pending}
             className="max-sm:size-11 -mr-1 -mt-1 text-muted-foreground hover:text-foreground aria-expanded:bg-muted"
             aria-label={"Actions for " + board.name}
           />
@@ -65,11 +63,7 @@ function BoardActionsMenu({
         <MoreHorizontal className="size-4" aria-hidden="true" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-44">
-        <DropdownMenuItem
-          className="text-[13px]"
-          disabled={pending}
-          onClick={() => onPinToggle?.(board.id)}
-        >
+        <DropdownMenuItem className="text-[13px]" onClick={() => onPinToggle?.(board.id)}>
           {board.pinned ? (
             <PinOff className="size-3.5" aria-hidden="true" />
           ) : (
@@ -78,17 +72,13 @@ function BoardActionsMenu({
           {board.pinned ? "Unpin board" : "Pin board"}
         </DropdownMenuItem>
         {onRenameRequest ? (
-          <DropdownMenuItem className="text-[13px]" disabled={pending} onClick={onRenameRequest}>
+          <DropdownMenuItem className="text-[13px]" onClick={onRenameRequest}>
             <Pencil className="size-3.5" aria-hidden="true" />
             Rename
           </DropdownMenuItem>
         ) : null}
         <DropdownMenuSeparator />
-        <DropdownMenuItem
-          className="text-[13px]"
-          disabled={pending}
-          onClick={() => onToggleArchive?.(board.id)}
-        >
+        <DropdownMenuItem className="text-[13px]" onClick={() => onToggleArchive?.(board.id)}>
           {board.archived ? (
             <ArchiveRestore className="size-3.5" aria-hidden="true" />
           ) : (
@@ -98,7 +88,6 @@ function BoardActionsMenu({
         </DropdownMenuItem>
         <DropdownMenuItem
           variant="destructive"
-          disabled={pending}
           className="text-[13px]"
           onClick={() => onDelete?.(board.id)}
         >
@@ -131,7 +120,6 @@ function ChecklistProgress({ board, className }: { board: Board; className?: str
 interface BoardCardProps {
   board: Board;
   interactive?: boolean;
-  pending?: boolean;
   /** Board settings/actions require board:update permission. */
   canManage?: boolean;
   onPinToggle?: (boardId: string) => void;
@@ -143,7 +131,6 @@ interface BoardCardProps {
 export function BoardCard({
   board,
   interactive = true,
-  pending = false,
   canManage = true,
   onPinToggle,
   onRename,
@@ -157,6 +144,8 @@ export function BoardCard({
   const href = "/boards/" + board.id;
   const description = board.description?.trim() || "No description yet.";
   const isPersonal = isPersonalBoard(board);
+  const creating = isTempId(board.id);
+  const canOpen = interactive && !creating;
 
   function commitRename() {
     const next = draftName.trim();
@@ -177,7 +166,7 @@ export function BoardCard({
           "hover:-translate-y-px hover:border-foreground/15 hover:shadow-[0_1px_2px_rgba(15,15,15,0.04),0_10px_24px_-18px_rgba(15,15,15,0.25)] active:translate-y-0 active:scale-[0.997]",
       )}
     >
-      {interactive ? (
+      {canOpen ? (
         <Link
           href={href}
           aria-label={"Open " + board.name}
@@ -227,11 +216,10 @@ export function BoardCard({
               ) : null}
             </p>
           </div>
-          {interactive && canManage ? (
+          {canOpen && canManage ? (
             <div className="pointer-events-auto">
               <BoardActionsMenu
                 board={board}
-                pending={pending}
                 onPinToggle={onPinToggle}
                 onRenameRequest={
                   onRename
@@ -290,7 +278,11 @@ export function BoardCard({
           ) : (
             <span aria-hidden="true" />
           )}
-          {interactive ? (
+          {creating ? (
+            <span className="inline-flex h-7 items-center rounded-full bg-muted px-3 text-[11px] font-medium text-muted-foreground">
+              Saving…
+            </span>
+          ) : interactive ? (
             <Link
               href={href}
               className="pointer-events-auto inline-flex h-7 items-center gap-1 rounded-full border border-border bg-background px-3 text-[11px] font-medium text-foreground transition-colors hover:border-foreground/20 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:outline-none max-sm:h-11"
@@ -313,7 +305,6 @@ export function BoardCard({
 interface BoardRowProps {
   board: Board;
   className?: string;
-  pending?: boolean;
   canManage?: boolean;
   onPinToggle?: (boardId: string) => void;
   onToggleArchive?: (boardId: string) => void;
@@ -323,7 +314,6 @@ interface BoardRowProps {
 export function BoardRow({
   board,
   className,
-  pending = false,
   canManage = true,
   onPinToggle,
   onToggleArchive,
@@ -333,6 +323,7 @@ export function BoardRow({
   const inProgress = getBoardInProgress(board);
   const href = "/boards/" + board.id;
   const isPersonal = isPersonalBoard(board);
+  const creating = isTempId(board.id);
 
   return (
     <div
@@ -341,11 +332,13 @@ export function BoardRow({
         className,
       )}
     >
-      <Link
-        href={href}
-        aria-label={"Open " + board.name}
-        className="absolute inset-0 z-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none"
-      />
+      {creating ? null : (
+        <Link
+          href={href}
+          aria-label={"Open " + board.name}
+          className="absolute inset-0 z-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none"
+        />
+      )}
       <div className="pointer-events-none relative z-10 flex min-w-0 flex-1 items-center gap-3">
         <TintedIconTile icon={getBoardIcon(board.icon)} tint={board.tint} size="sm" />
         <div className="min-w-0 flex-1">
@@ -371,7 +364,9 @@ export function BoardRow({
             </span>
             <span className="hidden tabular-nums sm:inline">{inProgress} in progress</span>
             <span aria-hidden="true">·</span>
-            <span className="truncate">Updated {formatUpdatedAgo(board.updatedAt)}</span>
+            <span className="truncate">
+              {creating ? "Saving…" : `Updated ${formatUpdatedAgo(board.updatedAt)}`}
+            </span>
           </p>
         </div>
         <div className="hidden w-28 shrink-0 md:block">
@@ -387,11 +382,10 @@ export function BoardRow({
         {isPersonal ? null : (
           <AvatarGroup members={board.members} max={3} className="hidden shrink-0 lg:flex" />
         )}
-        {canManage ? (
+        {canManage && !creating ? (
           <div className="pointer-events-auto">
             <BoardActionsMenu
               board={board}
-              pending={pending}
               onPinToggle={onPinToggle}
               onToggleArchive={onToggleArchive}
               onDelete={onDelete}

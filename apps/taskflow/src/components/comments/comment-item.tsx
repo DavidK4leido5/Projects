@@ -1,7 +1,6 @@
 import {
   CheckCircle2,
   Copy,
-  Loader2,
   MoreHorizontal,
   Pencil,
   Pin,
@@ -25,6 +24,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { formatCommentTime, formatFullTimestamp, sanitizeHtml } from "@/lib/collab-utils";
+import { isOptimisticId } from "@/hooks/use-collab";
 import { usePermissions } from "@/hooks/use-permissions";
 import { ACTIONS } from "@/permissions/policy";
 import { cn } from "@/lib/utils";
@@ -50,9 +50,6 @@ interface CommentItemProps {
   isReply?: boolean;
   search?: string;
   actions: CommentItemActions;
-  pendingStatus?: "sending" | "error";
-  onRetryPending?: () => void;
-  onDeletePending?: () => void;
 }
 
 function escapeRegExp(value: string): string {
@@ -133,9 +130,6 @@ export function CommentItem({
   isReply = false,
   search,
   actions,
-  pendingStatus,
-  onRetryPending,
-  onDeletePending,
 }: CommentItemProps) {
   const [expanded, setExpanded] = useState(false);
   const { can } = usePermissions();
@@ -151,6 +145,8 @@ export function CommentItem({
   const canAssign = can(ACTIONS.commentAssign, resource);
   const isLong = comment.plainText.length > 900 || comment.plainText.split("\n").length > 8;
   const deleted = Boolean(comment.deletedAt);
+  // Temporary client id while the create request is in flight.
+  const optimistic = isOptimisticId(comment.id);
   const bodyHtml = highlightHtml(comment.bodyHtml, search);
 
   function copyLink() {
@@ -177,7 +173,7 @@ export function CommentItem({
         isUnread &&
           "before:absolute before:inset-y-1 before:left-0 before:w-0.5 before:rounded-full before:bg-primary",
         deleted && "opacity-70",
-        pendingStatus && "opacity-70",
+        optimistic && "opacity-70",
       )}
     >
       <div className={cn("shrink-0", isUnread && "pl-2")}>
@@ -194,11 +190,7 @@ export function CommentItem({
             title={formatFullTimestamp(comment.createdAt)}
             className="shrink-0 text-[10px] text-muted-foreground"
           >
-            {pendingStatus === "sending"
-              ? "Sending…"
-              : pendingStatus === "error"
-                ? "Failed"
-                : formatCommentTime(comment.createdAt)}
+            {optimistic ? "Sending…" : formatCommentTime(comment.createdAt)}
           </time>
           {comment.pinned ? (
             <Pin className="size-3 shrink-0 text-muted-foreground" aria-label="Pinned" />
@@ -269,36 +261,7 @@ export function CommentItem({
           </p>
         ) : null}
 
-        {pendingStatus ? (
-          <div className="mt-1.5 flex items-center gap-2 text-[10px]">
-            {pendingStatus === "sending" ? (
-              <span className="inline-flex items-center gap-1 text-muted-foreground">
-                <Loader2 className="size-3 animate-spin" aria-hidden="true" />
-                Sending…
-              </span>
-            ) : (
-              <>
-                <span className="text-destructive">Failed to send.</span>
-                <button
-                  type="button"
-                  onClick={onRetryPending}
-                  className="font-medium text-primary hover:underline"
-                >
-                  Retry
-                </button>
-                <button
-                  type="button"
-                  onClick={onDeletePending}
-                  className="text-muted-foreground hover:underline"
-                >
-                  Delete
-                </button>
-              </>
-            )}
-          </div>
-        ) : null}
-
-        {!pendingStatus && !deleted ? (
+        {!optimistic && !deleted ? (
           <div className="absolute top-0 right-0 z-10 flex items-center gap-0.5 rounded-md border border-border/70 bg-popover p-0.5 opacity-100 shadow-sm transition-opacity sm:pointer-events-none sm:opacity-0 sm:group-focus-within:pointer-events-auto sm:group-focus-within:opacity-100 sm:group-hover:pointer-events-auto sm:group-hover:opacity-100">
             <button
               type="button"

@@ -24,6 +24,7 @@ import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useUpdateUser } from "@/hooks/use-users";
 import { useWorkspace } from "@/hooks/use-workspace";
+import { notifyMutationError } from "@/lib/optimistic";
 import { ROLES, type Role } from "@/permissions/policy";
 import type { Profile } from "@/types/collab";
 import { MemberAvatar } from "./member-avatar";
@@ -55,24 +56,16 @@ function WorkspaceMemberRow({
 
   function handleRoleChange(role: Role) {
     if (role === member.role || isCurrentUser) return;
-    updateUser.mutate(
-      { userId: member.id, input: { role } },
-      {
-        onSuccess: () => toast.success("User role updated"),
-        onError: (error) =>
-          toast.error(error instanceof Error ? error.message : "Could not update the role"),
-      },
+    void updateUser.mutateAsync({ userId: member.id, input: { role } }).then(
+      () => toast.success("User role updated"),
+      (error) => notifyMutationError(error, "Could not update the role"),
     );
   }
 
   function toggleActive() {
-    updateUser.mutate(
-      { userId: member.id, input: { isActive: !member.isActive } },
-      {
-        onSuccess: () => toast.success(member.isActive ? "User deactivated" : "User reactivated"),
-        onError: (error) =>
-          toast.error(error instanceof Error ? error.message : "Could not update the user"),
-      },
+    void updateUser.mutateAsync({ userId: member.id, input: { isActive: !member.isActive } }).then(
+      () => toast.success(member.isActive ? "User deactivated" : "User reactivated"),
+      (error) => notifyMutationError(error, "Could not update the user"),
     );
   }
 
@@ -96,7 +89,7 @@ function WorkspaceMemberRow({
       <Select
         value={member.role}
         onValueChange={(value) => handleRoleChange(value as Role)}
-        disabled={updateUser.isPending || protectedAdmin || isCurrentUser}
+        disabled={protectedAdmin || isCurrentUser}
       >
         <SelectTrigger
           size="sm"
@@ -104,7 +97,6 @@ function WorkspaceMemberRow({
           aria-label={"Workspace role for " + member.name}
           title={protectedAdmin ? lockReason : undefined}
         >
-          {updateUser.isPending ? <Loader2 className="size-3 animate-spin" /> : null}
           <SelectValue>{(value) => ROLE_LABEL[value as Role]}</SelectValue>
         </SelectTrigger>
         <SelectContent>
@@ -131,10 +123,10 @@ function WorkspaceMemberRow({
                 ? "Deactivate user"
                 : "Reactivate user"
         }
-        disabled={updateUser.isPending || protectedAdmin || isCurrentUser}
+        disabled={protectedAdmin || isCurrentUser}
         onClick={toggleActive}
       >
-        {updateUser.isPending ? <Loader2 className="animate-spin" /> : <Power />}
+        <Power />
       </Button>
     </li>
   );

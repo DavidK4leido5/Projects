@@ -1,4 +1,4 @@
-import { Loader2, Reply, Send, X } from "lucide-react";
+import { Reply, Send, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import type { Editor } from "@tiptap/core";
 import { Button } from "@/components/ui/button";
@@ -17,9 +17,9 @@ interface CommentComposerProps {
   boardId: string;
   members: Member[];
   editing?: TaskComment | null;
-  isSubmitting: boolean;
-  onCreate: (input: CreateCommentInput) => Promise<boolean>;
-  onUpdate: (input: UpdateCommentInput) => Promise<boolean>;
+  /** Both callbacks enqueue the request; the composer clears itself first. */
+  onCreate: (input: CreateCommentInput) => void;
+  onUpdate: (input: UpdateCommentInput) => void;
   onCancelEdit: () => void;
   onTyping?: () => void;
 }
@@ -34,7 +34,6 @@ export function CommentComposer({
   boardId,
   members,
   editing,
-  isSubmitting,
   onCreate,
   onUpdate,
   onCancelEdit,
@@ -48,11 +47,13 @@ export function CommentComposer({
   const replyTo = useAppStore((state) => state.comments.replyTo);
   const clearReply = useAppStore((state) => state.clearReply);
 
+  const [resetKey, setResetKey] = useState(0);
   const initialContent = useMemo(
     () => initialDraftContent(editing, draft),
-    // The editor is intentionally remounted when the edit target changes.
+    // The editor is intentionally remounted when the edit target or the reset
+    // generation changes so a sent comment never restores the old draft.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [editing?.id, taskId],
+    [editing?.id, taskId, resetKey],
   );
   const [html, setHtml] = useState(initialContent);
   const [plainText, setPlainText] = useState(
@@ -62,15 +63,11 @@ export function CommentComposer({
   const [title, setTitle] = useState("");
   const [attachments, setAttachments] = useState<CreateCommentInput["attachments"]>([]);
   const [isUploading, setIsUploading] = useState(false);
-  const [resetKey, setResetKey] = useState(0);
   const attachmentsRef = useRef<ComposerAttachmentsHandle>(null);
   const editorRef = useRef<Editor | null>(null);
 
   const canSend =
-    plainText.trim().length > 0 &&
-    !isSubmitting &&
-    !isUploading &&
-    (mode !== "post" || title.trim().length > 0);
+    plainText.trim().length > 0 && !isUploading && (mode !== "post" || title.trim().length > 0);
 
   function handleChange(nextHtml: string, nextText: string) {
     onTyping?.();
@@ -83,15 +80,26 @@ export function CommentComposer({
     editorRef.current?.chain().focus().insertContent(value).run();
   }
 
-  async function submit() {
+  function resetComposer() {
+    clearDraft(userId ?? "", taskId);
+    clearReply();
+    setHtml("");
+    setPlainText("");
+    setAttachments([]);
+    setTitle("");
+    setMode("comment");
+    setResetKey((value) => value + 1);
+  }
+
+  function submit() {
     if (!canSend) return;
+
+    // Capture the payload, then clear the editor right away. The mutation runs
+    // in the background and the hook toasts a single error if it fails.
     if (editing) {
-      const ok = await onUpdate({ bodyHtml: html, plainText });
-      if (ok) {
-        clearDraft(userId ?? "", taskId);
-        setResetKey((value) => value + 1);
-        setAttachments([]);
-      }
+      const input = { bodyHtml: html, plainText };
+      resetComposer();
+      onUpdate(input);
       return;
     }
 
@@ -105,16 +113,8 @@ export function CommentComposer({
         ? { kind: "post" as const, title: title.trim() }
         : { kind: "comment" as const }),
     } as CreateCommentInput;
-
-    const ok = await onCreate(input);
-    if (ok) {
-      clearDraft(userId ?? "", taskId);
-      clearReply();
-      setAttachments([]);
-      setTitle("");
-      setMode("comment");
-      setResetKey((value) => value + 1);
-    }
+    resetComposer();
+    onCreate(input);
   }
 
   function cancelContext() {
@@ -197,7 +197,7 @@ export function CommentComposer({
         }
         autoFocus={!editing}
         onChange={handleChange}
-        onSubmit={() => void submit()}
+        onSubmit={submit}
         onEscape={cancelContext}
         onPasteFiles={(files) => attachmentsRef.current?.addFiles(files)}
         onReady={(editor) => {
@@ -212,7 +212,6 @@ export function CommentComposer({
           key={"attachments-" + resetKey}
           taskId={taskId}
           boardId={boardId}
-          disabled={isSubmitting}
           onChange={setAttachments}
           onUploadingChange={setIsUploading}
           onEmoji={(emoji) => insertAtCursor(emoji)}
@@ -226,15 +225,11 @@ export function CommentComposer({
             type="button"
             size="sm"
             disabled={!canSend}
-            onClick={() => void submit()}
+            onClick={submit}
             aria-label={editing ? "Save comment" : "Send comment"}
             className="h-7 gap-1 px-2.5"
           >
-            {isSubmitting ? (
-              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-            ) : (
-              <Send className="size-3.5" aria-hidden="true" />
-            )}
+            <Send className="size-3.5" aria-hidden="true" />
             {editing ? "Save" : "Send"}
           </Button>
         </div>
