@@ -105,49 +105,34 @@ export function BoardsGridSkeleton() {
 
 export function InboxSkeleton() {
   return (
-    <div
-      className="flex w-full flex-1 flex-col gap-4 lg:min-h-0"
-      aria-busy="true"
-      aria-label="Loading inbox"
-    >
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
+    <div className="flex w-full flex-1 flex-col gap-4" aria-busy="true" aria-label="Loading inbox">
+      <header className="flex items-center justify-between gap-3">
+        <div className="space-y-1.5">
           <Skeleton className="h-[18px] w-16" />
-          <Skeleton className="mt-1 h-3 w-64 max-w-full" />
+          <Skeleton className="h-2.5 w-56 max-w-full" />
         </div>
-        <div className="flex items-center gap-2">
-          <Skeleton className="h-5 w-16 rounded-full" />
-          <Skeleton className="h-8 w-28 rounded-md" />
-        </div>
+        <Skeleton className="h-8 w-28 rounded-md" />
       </header>
 
-      <div className="flex gap-1.5 overflow-hidden">
-        {["w-12", "w-16", "w-20", "w-20", "w-24", "w-[72px]"].map((width) => (
-          <Skeleton key={width} className={`h-8 shrink-0 rounded-full ${width}`} />
+      <div className="flex gap-1.5">
+        {["w-12", "w-16", "w-20", "w-20"].map((width) => (
+          <Skeleton key={width} className={`h-7 shrink-0 rounded-full ${width}`} />
         ))}
       </div>
 
-      <div className="min-h-0 flex-1 overflow-hidden">
-        <ul className="flex flex-col gap-1.5">
-          {Array.from({ length: 6 }).map((_, index) => (
-            <li
-              key={index}
-              className="flex items-start gap-3 rounded-xl border border-border/70 bg-background px-3 py-3"
-            >
-              <Skeleton className="size-8 shrink-0 rounded-full" />
-              <div className="min-w-0 flex-1">
-                <div className="flex items-baseline gap-3">
-                  <Skeleton className="h-3 min-w-0 flex-1" />
-                  <Skeleton className="h-2.5 w-14 shrink-0" />
-                </div>
-                <div className="mt-1.5 space-y-1">
-                  <Skeleton className="h-2.5 w-full" />
-                  <Skeleton className="h-2.5 w-4/5" />
-                </div>
-              </div>
-            </li>
-          ))}
-        </ul>
+      <div className="flex flex-col gap-2">
+        {Array.from({ length: 4 }).map((_, index) => (
+          <div
+            key={index}
+            className="flex items-center gap-3 rounded-xl border border-border/60 bg-background px-3 py-3"
+          >
+            <Skeleton className="size-8 shrink-0 rounded-full" />
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <Skeleton className="h-3 w-1/2 max-w-64" />
+              <Skeleton className="h-2.5 w-1/3 max-w-40" />
+            </div>
+          </div>
+        ))}
       </div>
     </div>
   );
