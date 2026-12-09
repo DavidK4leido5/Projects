@@ -331,8 +331,9 @@ func (s *Store) Watchers(ctx context.Context, taskID string) ([]model.Watcher, e
 
 func (s *Store) WatchTask(ctx context.Context, taskID, userID string) error {
 	_, err := s.pool.Exec(ctx, `
-		insert into taskflow.task_watchers (task_id, user_id) values ($1, $2)
-		on conflict do nothing
+		insert into taskflow.task_watchers (task_id, user_id, auto_subscribed)
+		values ($1, $2, false)
+		on conflict (task_id, user_id) do update set auto_subscribed = false
 	`, taskID, userID)
 	return err
 }

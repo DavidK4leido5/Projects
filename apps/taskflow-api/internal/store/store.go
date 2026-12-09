@@ -775,6 +775,16 @@ func (s *Store) SetTaskAssignees(ctx context.Context, taskID, actorID, actorEmai
 		`, taskID, user.UserID, user.Email); err != nil {
 			return err
 		}
+		// Assignees follow their task automatically. Manual Follow choices are
+		// preserved via auto_subscribed=false; unassigning only removes the
+		// automatic row.
+		if _, err := tx.Exec(ctx, `
+			insert into taskflow.task_watchers (task_id, user_id, auto_subscribed)
+			values ($1, $2, true)
+			on conflict (task_id, user_id) do nothing
+		`, taskID, user.UserID); err != nil {
+			return err
+		}
 	}
 	addedIDs := make([]string, 0, len(wanted))
 	for id, email := range wanted {
@@ -793,6 +803,12 @@ func (s *Store) SetTaskAssignees(ctx context.Context, taskID, actorID, actorEmai
 			continue
 		}
 		removedIDs = append(removedIDs, id)
+		if _, err := tx.Exec(ctx, `
+			delete from taskflow.task_watchers
+			where task_id = $1 and user_id = $2 and auto_subscribed
+		`, taskID, id); err != nil {
+			return err
+		}
 		if err := s.addActivity(ctx, tx, taskID, actorID, actorEmail, "task.assignee_removed",
 			"unassigned "+workspaceName(email), map[string]any{"email": email}); err != nil {
 			return err
