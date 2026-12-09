@@ -9,7 +9,7 @@ import { BoardSkeleton } from "@/components/kanban/board-skeleton";
 import { BoardToolbar } from "@/components/kanban/board-toolbar";
 import { filterTasks, hasActiveFilters, sortTasks } from "@/components/kanban/filters";
 import { ListView } from "@/components/kanban/list-view";
-import { MobileBoard, MobileFab, MobileToolbar } from "@/components/kanban/mobile-board";
+import { MobileBoard, MobileToolbar } from "@/components/kanban/mobile-board";
 import {
   EMPTY_BOARD_FILTERS,
   type BoardMenuAction,
@@ -130,6 +130,8 @@ function BoardView({ boardId }: { boardId: string }) {
   const isDesktop = useMediaQuery("(min-width: 1024px)");
   const { can } = usePermissions();
   const canCreateTask = can(ACTIONS.taskCreate, { boardId });
+  const newTaskRequested = routeSearchParams.get("newTask") === "1";
+  const showNewTask = canCreateTask && (newTaskOpen || newTaskRequested);
   const canDeleteTask = can(ACTIONS.taskDelete, { boardId });
   const canManageBoard = can(ACTIONS.boardUpdate, { boardId });
   const canManageMembers = can(ACTIONS.boardMembersManage, { boardId });
@@ -218,6 +220,15 @@ function BoardView({ boardId }: { boardId: string }) {
     prefetchNewTaskForm();
     setNewTaskStatus(status ?? "todo");
     setNewTaskOpen(true);
+  }
+
+  function handleNewTaskOpenChange(open: boolean) {
+    setNewTaskOpen(open);
+    if (open) return;
+    const next = new URLSearchParams(window.location.search);
+    if (!next.has("newTask")) return;
+    next.delete("newTask");
+    setSearchParams(next, { replace: true });
   }
 
   function handleCreateTask(values: NewTaskValues) {
@@ -463,16 +474,12 @@ function BoardView({ boardId }: { boardId: string }) {
         ) : null}
       </div>
 
-      {canCreateTask ? (
-        <MobileFab onClick={() => openNewTask(mobileStatus)} onIntent={prefetchNewTaskForm} />
-      ) : null}
-
-      {canCreateTask && newTaskOpen ? (
+      {showNewTask ? (
         <Suspense fallback={null}>
           <NewTaskForm
             open
-            onOpenChange={setNewTaskOpen}
-            defaultStatus={newTaskStatus}
+            onOpenChange={handleNewTaskOpenChange}
+            defaultStatus={newTaskRequested ? "todo" : newTaskStatus}
             boardId={boardId}
             members={boardMembers}
             currentUser={currentUser}

@@ -342,25 +342,3 @@ export function MobileBoard({
     </div>
   );
 }
-
-export function MobileFab({
-  onClick,
-  onIntent,
-}: {
-  onClick: () => void;
-  /** Prefetches the create-task modal chunk on hover/focus. */
-  onIntent?: () => void;
-}) {
-  return (
-    <Button
-      type="button"
-      onClick={onClick}
-      onPointerEnter={onIntent}
-      onFocus={onIntent}
-      aria-label="New task"
-      className="fixed right-4 bottom-[calc(3.5rem+env(safe-area-inset-bottom)+0.75rem)] z-40 size-[52px] rounded-full bg-neutral-900 p-0 text-white shadow-lg shadow-black/20 transition-transform hover:bg-neutral-800 active:scale-95 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200 lg:hidden"
-    >
-      <Plus className="size-5" aria-hidden="true" />
-    </Button>
-  );
-}

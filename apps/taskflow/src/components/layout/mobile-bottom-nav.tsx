@@ -1,26 +1,7 @@
-import { useState } from "react";
 import { Link } from "@/components/shared/app-link";
-import { usePathname } from "@/lib/navigation";
-import {
-  Inbox,
-  LayoutGrid,
-  ListChecks,
-  ListPlus,
-  Plus,
-  UserRound,
-  type LucideIcon,
-} from "lucide-react";
-import { toast } from "sonner";
+import { usePathname, useRouter } from "@/lib/navigation";
+import { Inbox, LayoutGrid, ListChecks, Plus, UserRound, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import {
-  Drawer,
-  DrawerClose,
-  DrawerContent,
-  DrawerDescription,
-  DrawerFooter,
-  DrawerHeader,
-  DrawerTitle,
-} from "@/components/ui/drawer";
 import { useNotificationUnreadCount } from "@/hooks/use-notifications";
 import { cn } from "@/lib/utils";
 import { isTaskDetailRoute } from "./breadcrumbs";
@@ -61,8 +42,19 @@ function NavSlot({ href, label, icon: Icon, active, badge }: NavSlotProps) {
 
 export function MobileBottomNav() {
   const pathname = usePathname();
+  const router = useRouter();
   const unreadCount = useNotificationUnreadCount();
-  const [createOpen, setCreateOpen] = useState(false);
+  const boardMatch = pathname.match(/^\/boards\/([^/]+)$/);
+  const isBoard = boardMatch !== null && !isTaskDetailRoute(pathname);
+  function create() {
+    if (isBoard) {
+      const params = new URLSearchParams(window.location.search);
+      params.set("newTask", "1");
+      router.push(`${pathname}?${params.toString()}`);
+      return;
+    }
+    router.push("/boards?new=1");
+  }
 
   // Task detail renders its own contextual bottom bar.
   if (isTaskDetailRoute(pathname)) return null;
@@ -86,8 +78,8 @@ export function MobileBottomNav() {
           <div className="flex items-center justify-center">
             <Button
               size="icon"
-              aria-label="Create new"
-              onClick={() => setCreateOpen(true)}
+              aria-label={isBoard ? "Add task" : "Create board"}
+              onClick={create}
               className="size-11 rounded-full bg-primary text-primary-foreground shadow-sm hover:bg-primary/90"
             >
               <Plus className="size-5" aria-hidden="true" />
@@ -103,52 +95,6 @@ export function MobileBottomNav() {
           <NavSlot href="/profile" label="Profile" icon={UserRound} active={isActive("/profile")} />
         </div>
       </nav>
-
-      <Drawer open={createOpen} onOpenChange={setCreateOpen} showSwipeHandle>
-        <DrawerContent className="pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
-          <DrawerHeader className="px-5 pb-1 text-left">
-            <DrawerTitle className="font-heading text-sm font-semibold">Create</DrawerTitle>
-            <DrawerDescription className="text-xs">
-              Start a task or open a fresh board.
-            </DrawerDescription>
-          </DrawerHeader>
-          <div className="flex flex-col gap-1 px-3 pb-1">
-            {/* INTEGRATION: replace the toast with the task composer route/drawer once it ships. */}
-            <button
-              type="button"
-              onClick={() => {
-                setCreateOpen(false);
-                toast("Task composer is not wired up in this build");
-              }}
-              className="flex h-12 items-center gap-3 rounded-xl border border-border/70 bg-background px-3 text-left text-[13px] font-medium text-foreground transition-colors hover:bg-muted/50"
-            >
-              <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-                <ListPlus className="size-4" aria-hidden="true" />
-              </span>
-              New task
-            </button>
-            <Link
-              href="/boards?new=1"
-              onClick={() => setCreateOpen(false)}
-              className="flex h-12 items-center gap-3 rounded-xl border border-border/70 bg-background px-3 text-left text-[13px] font-medium text-foreground transition-colors hover:bg-muted/50"
-            >
-              <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-foreground text-background">
-                <LayoutGrid className="size-4" aria-hidden="true" />
-              </span>
-              New board
-            </Link>
-          </div>
-          <DrawerFooter className="pt-2">
-            <DrawerClose
-              render={
-                <Button variant="ghost" className="h-10 w-full text-[13px] text-muted-foreground" />
-              }
-            >
-              Cancel
-            </DrawerClose>
-          </DrawerFooter>
-        </DrawerContent>
-      </Drawer>
     </>
   );
 }
