@@ -360,6 +360,7 @@ function BoardView({ boardId }: { boardId: string }) {
         onFiltersChange={(filters) => setParams({ filters })}
         members={boardMembers}
         labels={labels}
+        canManageMembers={!isPersonal && canManageMembers}
       />
 
       <div className="hidden min-h-0 flex-1 flex-col gap-3 lg:flex">

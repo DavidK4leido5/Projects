@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
-import { Filter, LayoutGrid, List, Plus, Search, X } from "lucide-react";
+import { Filter, LayoutGrid, List, Plus, Search, Users, X } from "lucide-react";
 import { StatusIcon } from "@/components/shared/status-icon";
 import { TintedIconTile } from "@/components/shared/tinted-icon-tile";
+import { BoardMembersDialog } from "@/components/members";
 import { Button } from "@/components/ui/button";
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
@@ -36,6 +37,7 @@ interface MobileToolbarProps {
   onFiltersChange: (filters: BoardFilters) => void;
   members: Member[];
   labels: TaskLabel[];
+  canManageMembers?: boolean;
 }
 
 export function MobileToolbar({
@@ -51,9 +53,11 @@ export function MobileToolbar({
   onFiltersChange,
   members,
   labels,
+  canManageMembers = false,
 }: MobileToolbarProps) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
+  const [membersOpen, setMembersOpen] = useState(false);
   const filterCount = countActiveFilters(filters);
   const Icon = getBoardIcon(board.icon);
   const taskTotal = getBoardTaskTotal(board);
@@ -101,6 +105,19 @@ export function MobileToolbar({
             <List className="size-3.5" />
           </button>
         </div>
+
+        {!isPersonal && canManageMembers ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`Manage board members (${members.length})`}
+            onClick={() => setMembersOpen(true)}
+            className="text-muted-foreground"
+          >
+            <Users className="size-4" />
+          </Button>
+        ) : null}
 
         <Button
           type="button"
@@ -187,6 +204,14 @@ export function MobileToolbar({
           </div>
         </DrawerContent>
       </Drawer>
+
+      <BoardMembersDialog
+        boardId={boardId}
+        boardName={board.name}
+        open={membersOpen}
+        onOpenChange={setMembersOpen}
+        canManage
+      />
     </div>
   );
 }
