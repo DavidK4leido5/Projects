@@ -136,6 +136,34 @@ func (s *Store) ActiveWorkspaceMembers(ctx context.Context) ([]model.Profile, er
 	return scanProfiles(rows)
 }
 
+// ActiveWorkspaceMembersForUser returns the current user plus active members of
+// boards they can access. Used for the bootstrap directory so a non-admin never
+// receives the full workspace user directory.
+func (s *Store) ActiveWorkspaceMembersForUser(ctx context.Context, userID string) ([]model.Profile, error) {
+	rows, err := s.pool.Query(ctx, `
+		select distinct p.user_id::text, p.email, p.name, p.avatar_url,
+			wm.role, wm.is_active, p.created_at
+		from taskflow.workspace_members wm
+		join taskflow.profiles p on p.user_id = wm.user_id
+		where wm.is_active
+		  and (
+			wm.user_id = $1
+			or exists (
+				select 1
+				from taskflow.board_members bm
+				join taskflow.board_members own on own.board_id = bm.board_id
+				where bm.user_id = wm.user_id and own.user_id = $1
+			)
+		  )
+		order by p.name, p.email
+	`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanProfiles(rows)
+}
+
 func scanProfiles(rows pgx.Rows) ([]model.Profile, error) {
 	profiles := make([]model.Profile, 0)
 	for rows.Next() {

@@ -38,7 +38,12 @@ func (a *API) bootstrap(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not load labels")
 		return
 	}
-	members, err := a.store.ActiveWorkspaceMembers(r.Context())
+	var members []model.Profile
+	if user.Role == permissions.RoleAdmin {
+		members, err = a.store.ActiveWorkspaceMembers(r.Context())
+	} else {
+		members, err = a.store.ActiveWorkspaceMembersForUser(r.Context(), user.ID)
+	}
 	if err != nil {
 		a.logger.Error("list workspace members", "error", err)
 		writeError(w, http.StatusInternalServerError, "could not load members")
@@ -51,6 +56,10 @@ func (a *API) bootstrap(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) listWorkspaceMembers(w http.ResponseWriter, r *http.Request) {
+	user := currentUser(r)
+	if !a.authorizeGlobal(w, user, permissions.ActionUserManage, permissions.Resource{}) {
+		return
+	}
 	adminCount, err := a.store.ActiveAdminCount(r.Context())
 	if err != nil {
 		a.logger.Error("count workspace admins", "error", err)
