@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/google/uuid"
+
 	"github.com/davidk4leido5/taskflow-api/internal/auth"
 	"github.com/davidk4leido5/taskflow-api/internal/permissions"
 	"github.com/davidk4leido5/taskflow-api/internal/store"
@@ -29,6 +31,10 @@ func (a *API) authorizeGlobal(w http.ResponseWriter, user auth.User, action stri
 }
 
 func (a *API) authorizeBoardAction(ctx context.Context, w http.ResponseWriter, user auth.User, boardID, action string, resource permissions.Resource) bool {
+	if _, err := uuid.Parse(boardID); err != nil {
+		writeError(w, http.StatusNotFound, "board not found")
+		return false
+	}
 	access, err := a.store.BoardAccessContext(ctx, user.ID, boardID)
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "board not found")
@@ -60,6 +66,10 @@ func (a *API) authorizeBoardAction(ctx context.Context, w http.ResponseWriter, u
 }
 
 func (a *API) authorizeTaskAction(ctx context.Context, w http.ResponseWriter, user auth.User, taskID, action string, resource permissions.Resource) (store.TaskAccessContext, bool) {
+	if _, err := uuid.Parse(taskID); err != nil {
+		writeError(w, http.StatusNotFound, "task not found")
+		return store.TaskAccessContext{}, false
+	}
 	task, err := a.store.TaskAccessContext(ctx, taskID)
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "task not found")

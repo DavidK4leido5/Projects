@@ -1,14 +1,26 @@
 import { useEffect, useMemo, useState } from "react";
 import { FileWarning } from "lucide-react";
-import * as XLSX from "xlsx";
+import readXlsxFile from "read-excel-file/browser";
+import type { SheetData } from "read-excel-file/browser";
 import { Skeleton } from "@/components/ui/skeleton";
 
 const MAX_ROWS = 200;
 const MAX_COLUMNS = 30;
 
+interface ViewerSheet {
+  name: string;
+  data: SheetData;
+}
+
+function cellText(value: unknown): string {
+  if (value === null || value === undefined) return "";
+  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  return String(value);
+}
+
 export default function XlsxViewer({ url }: { url: string }) {
-  const [workbook, setWorkbook] = useState<XLSX.WorkBook | null>(null);
-  const [sheetName, setSheetName] = useState("");
+  const [sheets, setSheets] = useState<ViewerSheet[]>([]);
+  const [sheetIndex, setSheetIndex] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -24,10 +36,10 @@ export default function XlsxViewer({ url }: { url: string }) {
         if (!response.ok) throw new Error("The spreadsheet could not be downloaded.");
         const buffer = await response.arrayBuffer();
         if (cancelled) return;
-        const nextWorkbook = XLSX.read(buffer, { type: "array" });
+        const parsed = await readXlsxFile(buffer);
         if (cancelled) return;
-        setWorkbook(nextWorkbook);
-        setSheetName(nextWorkbook.SheetNames[0] ?? "");
+        setSheets(parsed.map((sheet) => ({ name: sheet.sheet, data: sheet.data })));
+        setSheetIndex(0);
         setLoading(false);
       } catch (cause) {
         if (cancelled || controller.signal.aborted) return;
@@ -43,35 +55,33 @@ export default function XlsxViewer({ url }: { url: string }) {
     };
   }, [url]);
 
-  const sheet = workbook && sheetName ? workbook.Sheets[sheetName] : undefined;
-  const rows = useMemo(() => {
-    if (!sheet) return [];
-    return XLSX.utils
-      .sheet_to_json<unknown[]>(sheet, { header: 1, defval: "", raw: false })
-      .slice(0, MAX_ROWS)
-      .map((row) => row.slice(0, MAX_COLUMNS));
-  }, [sheet]);
-  const totalRows = sheet ? XLSX.utils.decode_range(sheet["!ref"] ?? "A1").e.r + 1 : 0;
-  const totalColumns = sheet ? XLSX.utils.decode_range(sheet["!ref"] ?? "A1").e.c + 1 : 0;
+  const sheet = sheets[sheetIndex];
+  const rows = useMemo(
+    () =>
+      (sheet?.data ?? []).slice(0, MAX_ROWS).map((row) => row.slice(0, MAX_COLUMNS).map(cellText)),
+    [sheet],
+  );
+  const totalRows = sheet?.data.length ?? 0;
+  const totalColumns = sheet?.data.reduce((max, row) => Math.max(max, row.length), 0) ?? 0;
   const truncated = totalRows > MAX_ROWS || totalColumns > MAX_COLUMNS;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {workbook && workbook.SheetNames.length > 1 ? (
+      {sheets.length > 1 ? (
         <div className="flex shrink-0 gap-1 overflow-x-auto border-b border-border/70 px-3 py-2">
-          {workbook.SheetNames.map((name) => (
+          {sheets.map((entry, index) => (
             <button
-              key={name}
+              key={entry.name}
               type="button"
-              onClick={() => setSheetName(name)}
-              aria-pressed={name === sheetName}
+              onClick={() => setSheetIndex(index)}
+              aria-pressed={index === sheetIndex}
               className={`shrink-0 rounded-md px-2 py-1 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
-                name === sheetName
+                index === sheetIndex
                   ? "bg-foreground text-background"
                   : "text-muted-foreground hover:bg-muted hover:text-foreground"
               }`}
             >
-              {name}
+              {entry.name}
             </button>
           ))}
         </div>
@@ -98,7 +108,7 @@ export default function XlsxViewer({ url }: { url: string }) {
                       key={columnIndex}
                       className="max-w-[240px] truncate border border-border/60 px-2 py-1 text-foreground/90"
                     >
-                      {String(cell ?? "")}
+                      {cell}
                     </td>
                   ))}
                 </tr>
