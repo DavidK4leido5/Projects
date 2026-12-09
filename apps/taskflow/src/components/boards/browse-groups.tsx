@@ -24,8 +24,8 @@ export function BoardsBrowseGroups({ filter, counts, onFilterChange }: BoardsBro
       aria-labelledby="browse-groups-heading"
       className="rounded-xl border border-border/80 bg-card p-4"
     >
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
+      <div className="relative">
+        <div className="min-w-0 pr-12">
           <h2
             id="browse-groups-heading"
             className="text-[13px] font-semibold tracking-tight text-foreground"
@@ -36,15 +36,17 @@ export function BoardsBrowseGroups({ filter, counts, onFilterChange }: BoardsBro
             Filter the library by scope, pinning, or archive state.
           </p>
         </div>
-        {filter !== "all" ? (
-          <button
-            type="button"
-            onClick={() => onFilterChange("all")}
-            className="shrink-0 text-[11px] font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-          >
-            Reset
-          </button>
-        ) : null}
+        <button
+          type="button"
+          onClick={() => onFilterChange("all")}
+          aria-hidden={filter === "all"}
+          tabIndex={filter === "all" ? -1 : undefined}
+          className={`absolute top-0 right-0 shrink-0 text-[11px] font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline ${
+            filter === "all" ? "invisible" : ""
+          }`}
+        >
+          Reset
+        </button>
       </div>
 
       <div className="-mx-1 mt-3 flex snap-x snap-mandatory scroll-px-1 gap-2 overflow-x-auto overscroll-x-contain px-1 pb-1 after:w-1 after:shrink-0 after:content-[''] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">

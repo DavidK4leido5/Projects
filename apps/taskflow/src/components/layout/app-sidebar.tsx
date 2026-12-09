@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { Link } from "@/components/shared/app-link";
 import { usePathname, useRouter } from "@/lib/navigation";
 import {
@@ -44,7 +44,6 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar";
 import { AvatarGroup } from "@/components/shared/avatar-group";
-import { GlobalAdminMembersDialog } from "@/components/members";
 import { useNotificationUnreadCount } from "@/hooks/use-notifications";
 import { useWorkspace } from "@/hooks/use-workspace";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -57,6 +56,12 @@ import { useAppStore } from "@/stores/app-store";
 import { ThemeToggle } from "./theme-toggle";
 
 const workspace = { name: "Taskflow", label: "Northstar Studio" };
+
+const GlobalAdminMembersDialog = lazy(() =>
+  import("@/components/members/global-members-dialog").then((module) => ({
+    default: module.GlobalMembersDialog,
+  })),
+);
 
 const navItemClass =
   "h-8 gap-2.5 rounded-lg px-2 text-[13px] font-normal text-muted-foreground transition-colors hover:bg-black/[0.035] hover:text-foreground data-active:bg-card data-active:font-medium data-active:text-foreground data-active:shadow-[0_1px_2px_rgba(0,0,0,0.05)] data-active:ring-1 data-active:ring-border/70 dark:hover:bg-white/[0.05] dark:data-active:bg-card";
@@ -409,8 +414,10 @@ export function AppSidebar() {
             </div>
           </div>
         </SidebarFooter>
-        {isAdmin ? (
-          <GlobalAdminMembersDialog open={membersOpen} onOpenChange={setMembersOpen} />
+        {isAdmin && membersOpen ? (
+          <Suspense fallback={null}>
+            <GlobalAdminMembersDialog open onOpenChange={setMembersOpen} />
+          </Suspense>
         ) : null}
       </aside>
     </Sidebar>
