@@ -15,7 +15,7 @@ import { Link } from "@/components/shared/app-link";
 import { EmptyState } from "@/components/shared/empty-state";
 import { MemberAvatar } from "@/components/members/member-avatar";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
+import { InboxRowsSkeleton } from "@/components/loading/inbox-rows-skeleton";
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
 import { useWorkspace } from "@/hooks/use-workspace";
 import {
@@ -156,26 +156,6 @@ function NotificationRow({
   );
 }
 
-function NotificationSkeleton() {
-  return (
-    <div className="flex flex-col gap-1.5" role="status" aria-label="Loading notifications">
-      {Array.from({ length: 6 }).map((_, index) => (
-        <div
-          key={index}
-          className="flex items-start gap-3 rounded-xl border border-border/70 bg-background px-3 py-3"
-        >
-          <Skeleton className="size-8 shrink-0 rounded-full" />
-          <div className="min-w-0 flex-1 space-y-2">
-            <Skeleton className="h-3 w-2/3" />
-            <Skeleton className="h-2.5 w-full" />
-            <Skeleton className="h-2.5 w-4/5" />
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
 export default function InboxPage() {
   const [filter, setFilter] = useState<NotificationFilter>("all");
   const unreadCount = useNotificationUnreadCount();
@@ -280,7 +260,7 @@ export default function InboxPage() {
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain lg:pr-1"
       >
         {notifications.isPending ? (
-          <NotificationSkeleton />
+          <InboxRowsSkeleton />
         ) : notifications.isError ? (
           <EmptyState
             icon={TriangleAlert}
