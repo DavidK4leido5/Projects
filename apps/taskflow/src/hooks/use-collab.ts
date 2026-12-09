@@ -723,7 +723,6 @@ export function useCreateComment() {
         if (!thread || !tempId) return thread;
         return replaceThreadComment(thread, tempId, comment) ?? thread;
       });
-      invalidate(variables.taskId);
     },
     onError: (error, variables, context) => {
       const tempId = context?.commentId;
@@ -778,7 +777,6 @@ export function useUpdateComment() {
         const reconciled = replies.length > 0 ? { ...comment, replies } : comment;
         return replaceThreadComment(thread, variables.commentId, reconciled) ?? thread;
       });
-      invalidate(variables.taskId);
     },
     onError: (error, variables, context) => {
       const previous = context?.previous;
@@ -815,7 +813,7 @@ export function useDeleteComment() {
       });
       return { removed };
     },
-    onSuccess: (_result, variables) => invalidate(variables.taskId),
+
     onError: (error, variables, context) => {
       const removed = context?.removed;
       if (removed) {
@@ -872,7 +870,7 @@ export function useWatchTask() {
       );
       return { previous };
     },
-    onSuccess: (_result, taskId) => invalidate(taskId),
+
     onError: (error, taskId, context) => {
       const previous = context?.previous;
       if (previous) {
@@ -899,7 +897,7 @@ export function useUnwatchTask() {
       );
       return { previous };
     },
-    onSuccess: (_result, taskId) => invalidate(taskId),
+
     onError: (error, taskId, context) => {
       const previous = context?.previous;
       if (previous) {
@@ -952,7 +950,6 @@ export function useAddTaskAttachment() {
         queryKeys.taskAttachments(variables.taskId, userId),
         (current) => current?.map((item) => (item.id === tempId ? attachment : item)) ?? current,
       );
-      invalidate(variables.taskId);
     },
     onError: (error, variables, context) => {
       const tempId = context?.attachmentId;
@@ -994,7 +991,6 @@ export function useDeleteAttachment() {
       });
       return { removed };
     },
-    onSuccess: (_result, variables) => invalidate(variables.taskId),
     onError: (error, variables, context) => {
       const removed = context?.removed;
       if (removed) {
@@ -1066,7 +1062,6 @@ export function useAddBoardMember() {
     },
     onSuccess: (member, variables) => {
       reconcileBoardMember(client, variables.boardId, userId, member);
-      invalidate(variables.boardId);
     },
     onError: (error, variables, context) => {
       if (context && !context.wasPresent) {
@@ -1110,7 +1105,7 @@ export function useRemoveBoardMember() {
       removeBoardMemberFromCaches(client, boardId, userId, memberUserId);
       return { exact, pagesSnapshot, candidates };
     },
-    onSuccess: (_result, variables) => invalidate(variables.boardId),
+
     onError: (error, variables, context) => {
       if (context) {
         if (context.exact) {

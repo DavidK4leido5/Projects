@@ -6,7 +6,6 @@ import {
   type QueryClient,
   type QueryKey,
 } from "@tanstack/react-query";
-import { useCallback } from "react";
 import {
   createUser,
   deleteUser,
@@ -19,7 +18,6 @@ import {
   type UserQuery,
 } from "@/lib/collab-api";
 import { createTempId } from "@/lib/optimistic";
-import { invalidateUsers, invalidateWorkspaceMembers } from "@/lib/query-invalidation";
 import { queryKeys, usersQueryOptions } from "@/lib/query-keys";
 import { useSessionUserId } from "@/stores/session-store";
 import type { AdminUser, Profile } from "@/types/collab";
@@ -36,14 +34,6 @@ interface SnapshotContext {
 
 interface CreateContext extends SnapshotContext {
   tempId: string;
-}
-
-function useUserInvalidator() {
-  const client = useQueryClient();
-  return useCallback(() => {
-    invalidateUsers(client);
-    invalidateWorkspaceMembers(client);
-  }, [client]);
 }
 
 /**
@@ -315,7 +305,6 @@ export function useUsers(query: UserQuery) {
 
 export function useCreateUser() {
   const client = useQueryClient();
-  const invalidate = useUserInvalidator();
   return useMutation({
     mutationFn: (input: CreateUserInput) => createUser(input),
     onMutate: async (input): Promise<CreateContext> => {
@@ -334,13 +323,11 @@ export function useCreateUser() {
     onError: (_error, _input, context) => {
       if (context) restoreUserCaches(client, context.snapshot);
     },
-    onSettled: invalidate,
   });
 }
 
 export function useUpdateUser() {
   const client = useQueryClient();
-  const invalidate = useUserInvalidator();
   return useMutation({
     mutationFn: ({ userId, input }: { userId: string; input: UpdateUserInput }) =>
       updateUser(userId, input),
@@ -356,13 +343,11 @@ export function useUpdateUser() {
     onError: (_error, _variables, context) => {
       if (context) restoreUserCaches(client, context.snapshot);
     },
-    onSettled: invalidate,
   });
 }
 
 export function useDeleteUser() {
   const client = useQueryClient();
-  const invalidate = useUserInvalidator();
   return useMutation({
     mutationFn: async (userId: string) => {
       await deleteUser(userId);
@@ -377,13 +362,11 @@ export function useDeleteUser() {
     onError: (_error, _userId, context) => {
       if (context) restoreUserCaches(client, context.snapshot);
     },
-    onSettled: invalidate,
   });
 }
 
 export function useUpdateUserBoards() {
   const client = useQueryClient();
-  const invalidate = useUserInvalidator();
   return useMutation({
     mutationFn: ({ userId, boardIds }: { userId: string; boardIds: string[] }) =>
       setUserBoards(userId, boardIds),
@@ -396,7 +379,6 @@ export function useUpdateUserBoards() {
     onError: (_error, _variables, context) => {
       if (context) restoreUserCaches(client, context.snapshot);
     },
-    onSettled: invalidate,
   });
 }
 

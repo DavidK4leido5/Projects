@@ -102,9 +102,6 @@ function useOptimisticWorkspaceMutation<TInput, TResult, TContext = undefined>(
         options.reconcile!(workspace, result, input, state.optimistic),
       );
     },
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.workspaceRoot });
-    },
   });
 }
 

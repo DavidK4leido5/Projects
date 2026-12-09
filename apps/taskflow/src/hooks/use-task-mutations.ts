@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { taskflowApi } from "@/lib/api";
 import type { ApiTask } from "@/lib/api";
 import {
+  applyTaskUpdate,
   buildTempTask,
   insertTask,
   mapApiChecklistItem,
@@ -12,6 +13,7 @@ import {
   replaceTaskById,
   restoreWorkspace,
   snapshotWorkspace,
+  updateChecklistItemById,
   updateWorkspace,
 } from "@/lib/optimistic";
 import { invalidateWorkspace } from "@/lib/query-invalidation";
@@ -164,7 +166,12 @@ async function flushTaskMove(client: QueryClient, taskId: string, epoch: number)
   if (!move) return;
 
   try {
-    await taskflowApi.updateTask(taskId, { status: move.status });
+    const { task } = await taskflowApi.updateTask(taskId, { status: move.status });
+    if (useAppStore.getState().pending.epoch === epoch) {
+      updateWorkspace(client, (workspace) =>
+        replaceTaskById(workspace, taskId, mapApiTask(task, workspace)),
+      );
+    }
   } catch (error) {
     if (useAppStore.getState().pending.epoch !== epoch) return;
     useAppStore.getState().shiftTaskMove(taskId, epoch);
@@ -176,14 +183,6 @@ async function flushTaskMove(client: QueryClient, taskId: string, epoch: number)
   }
 
   if (useAppStore.getState().pending.epoch !== epoch) return;
-  const remaining = useAppStore
-    .getState()
-    .pending.taskMoves.filter((entry) => entry.taskId === taskId);
-  if (remaining.length <= 1) {
-    // Keep the optimistic card in place until the workspace has the new status.
-    await client.invalidateQueries({ queryKey: queryKeys.workspaceRoot });
-    if (useAppStore.getState().pending.epoch !== epoch) return;
-  }
   useAppStore.getState().shiftTaskMove(taskId, epoch);
 }
 
@@ -201,7 +200,12 @@ async function flushAssigneeTarget(
       if (!entry) return true;
       useAppStore.getState().setAssigneeInFlight(taskId, true);
       try {
-        await taskflowApi.setTaskAssignees(taskId, entry.userIds);
+        const { task } = await taskflowApi.setTaskAssignees(taskId, entry.userIds);
+        if (useAppStore.getState().pending.epoch === epoch) {
+          updateWorkspace(client, (workspace) =>
+            replaceTaskById(workspace, taskId, mapApiTask(task, workspace)),
+          );
+        }
       } catch (error) {
         if (useAppStore.getState().pending.epoch === epoch) {
           useAppStore.getState().settleAssigneeTarget(taskId, epoch);
@@ -214,7 +218,6 @@ async function flushAssigneeTarget(
       const latest = useAppStore.getState().pending.assigneeQueue[taskId];
       if (!latest) return true;
       if (!sameIds(latest.userIds, entry.userIds)) continue;
-      await client.invalidateQueries({ queryKey: queryKeys.workspaceRoot });
       if (useAppStore.getState().pending.epoch !== epoch) return false;
       const settled = useAppStore.getState().pending.assigneeQueue[taskId];
       if (!settled || sameIds(settled.userIds, entry.userIds)) {
@@ -243,7 +246,14 @@ async function flushChecklistToggle(
       const toggle = useAppStore.getState().pending.checklistToggles[itemId];
       if (!toggle || toggle.taskId !== taskId) return true;
       try {
-        await taskflowApi.updateChecklistItem(itemId, { completed: toggle.completed });
+        const { item } = await taskflowApi.updateChecklistItem(itemId, {
+          completed: toggle.completed,
+        });
+        if (useAppStore.getState().pending.epoch === epoch) {
+          updateWorkspace(client, (workspace) =>
+            updateChecklistItemById(workspace, itemId, () => mapApiChecklistItem(item)),
+          );
+        }
       } catch (error) {
         if (useAppStore.getState().pending.epoch === epoch) {
           useAppStore.getState().settleChecklistToggle(itemId, epoch);
@@ -255,7 +265,6 @@ async function flushChecklistToggle(
       if (useAppStore.getState().pending.epoch !== epoch) return false;
       const latest = useAppStore.getState().pending.checklistToggles[itemId];
       if (latest && latest.taskId === taskId && latest.completed !== toggle.completed) continue;
-      await client.invalidateQueries({ queryKey: queryKeys.workspaceRoot });
       if (useAppStore.getState().pending.epoch !== epoch) return false;
       const settled = useAppStore.getState().pending.checklistToggles[itemId];
       if (!settled || settled.taskId !== taskId || settled.completed === toggle.completed) {
@@ -291,7 +300,16 @@ async function flushTaskPatch(
   input: TaskUpdateInput,
 ): Promise<void> {
   try {
-    await taskflowApi.updateTask(taskId, input);
+    const { task } = await taskflowApi.updateTask(taskId, input);
+    const remaining = finishPatchRequest(taskId);
+    if (useAppStore.getState().pending.epoch === epoch && remaining === 0) {
+      updateWorkspace(client, (workspace) =>
+        replaceTaskById(workspace, taskId, mapApiTask(task, workspace)),
+      );
+    }
+    if (remaining > 0) return;
+    useAppStore.getState().settleTaskPatch(taskId, epoch);
+    return;
   } catch (error) {
     const remaining = finishPatchRequest(taskId);
     if (useAppStore.getState().pending.epoch !== epoch) return;
@@ -302,14 +320,6 @@ async function flushTaskPatch(
     }
     return;
   }
-
-  const remaining = finishPatchRequest(taskId);
-  if (useAppStore.getState().pending.epoch !== epoch) return;
-  if (remaining > 0) return;
-  await client.invalidateQueries({ queryKey: queryKeys.workspaceRoot });
-  if (useAppStore.getState().pending.epoch !== epoch) return;
-  if ((pendingPatchCounts.get(taskId) ?? 0) > 0) return;
-  useAppStore.getState().settleTaskPatch(taskId, epoch);
 }
 
 /* ------------------------------------------------------------------ */
@@ -346,6 +356,7 @@ export function useTaskMutations(): TaskMutations {
       const store = useAppStore.getState();
       const epoch = store.pending.epoch;
       store.queueTaskPatch(taskId, patch);
+      updateWorkspace(queryClient, (workspace) => applyTaskUpdate(workspace, taskId, input));
       pendingPatchCounts.set(taskId, (pendingPatchCounts.get(taskId) ?? 0) + 1);
       void flushTaskPatch(queryClient, taskId, epoch, input);
     },
@@ -471,7 +482,6 @@ export function useCreateTaskWithDetails() {
         }),
       );
     },
-    onSettled: () => invalidateWorkspace(queryClient),
   });
 }
 
