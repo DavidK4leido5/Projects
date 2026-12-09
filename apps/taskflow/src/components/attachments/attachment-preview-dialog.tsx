@@ -44,7 +44,7 @@ export function AttachmentPreviewDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         showCloseButton={false}
-        className="flex h-[min(92svh,56rem)] w-[min(96vw,76rem)] max-w-none flex-col gap-0 overflow-hidden p-0"
+        className="flex h-[min(92svh,56rem)] w-[min(96vw,76rem)] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-none"
       >
         <DialogTitle className="sr-only">{attachment.fileName}</DialogTitle>
         <DialogDescription className="sr-only">
@@ -279,11 +279,11 @@ function ImagePreview({ attachment, url }: { attachment: Attachment; url: string
           <RotateCcw className="size-3.5" aria-hidden="true" />
         </Button>
       </div>
-      <div className="min-h-0 flex-1 overflow-auto bg-muted/40 p-4">
+      <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-muted/40 p-4">
         <img
           src={url}
           alt={attachment.fileName}
-          className="mx-auto block max-w-full origin-top rounded-md bg-background shadow-sm transition-transform"
+          className="block max-h-full max-w-full rounded-md bg-background object-contain shadow-sm transition-transform"
           style={{ transform: `scale(${zoom})` }}
         />
       </div>
