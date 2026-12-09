@@ -219,6 +219,9 @@ function TaskDetail({
 
   function handleDuplicate() {
     if (!canDuplicateTask) return;
+    // The copy is inserted into the workspace cache optimistically, so go back
+    // to the board immediately and let the temp card become the real card.
+    router.push(boardHref);
     createTask.mutate(
       {
         boardId: board.id,
@@ -230,12 +233,7 @@ function TaskDetail({
         taskType: task.taskType,
         dueAt: task.dueDate ? task.dueDate + "T12:00:00.000Z" : null,
       },
-      {
-        onSuccess: ({ task: created }) => {
-          toast.success("Task duplicated");
-          router.push(`/boards/${board.id}/tasks/${created.id}`);
-        },
-      },
+      { onSuccess: () => toast.success("Task duplicated") },
     );
   }
 

@@ -18,10 +18,8 @@ import {
   deleteComment,
   markTaskRead,
   removeBoardMember,
-  setUserBoards,
   unwatchTask,
   updateComment,
-  updateWorkspaceMember,
   uploadAttachmentFile,
   watchTask,
   type AddBoardMemberInput,
@@ -35,8 +33,6 @@ import {
   invalidateBoardMembers,
   invalidateTaskAttachments,
   invalidateThread,
-  invalidateUsers,
-  invalidateWorkspaceMembers,
 } from "@/lib/query-invalidation";
 import {
   boardMemberCandidatesQueryOptions,
@@ -839,10 +835,24 @@ export function useMarkTaskRead() {
 
   return useMutation({
     mutationFn: (taskId: string): Promise<{ lastReadAt: string }> => markTaskRead(taskId),
-    onSuccess: (result, taskId) => {
-      client.setQueryData(queryKeys.thread(taskId, userId), (thread: CommentThread | undefined) =>
-        thread ? { ...thread, lastReadAt: result.lastReadAt } : thread,
+    onMutate: async (taskId) => {
+      const key = queryKeys.thread(taskId, userId);
+      const previous = client.getQueryData<CommentThread>(key);
+      const readAt = new Date().toISOString();
+      client.setQueryData<CommentThread>(key, (thread) =>
+        thread ? { ...thread, lastReadAt: readAt } : thread,
       );
+      return { previous, key };
+    },
+    onSuccess: (result, _taskId, context) => {
+      if (context) {
+        client.setQueryData<CommentThread>(context.key, (thread) =>
+          thread ? { ...thread, lastReadAt: result.lastReadAt } : thread,
+        );
+      }
+    },
+    onError: (_error, _taskId, context) => {
+      if (context?.previous) client.setQueryData(context.key, context.previous);
     },
   });
 }
@@ -1118,39 +1128,6 @@ export function useRemoveBoardMember() {
 /* ------------------------------------------------------------------ */
 /* Workspace members                                                   */
 /* ------------------------------------------------------------------ */
-
-function useWorkspaceMemberInvalidator() {
-  const client = useQueryClient();
-  return useCallback(() => invalidateWorkspaceMembers(client), [client]);
-}
-
-export function useSetUserBoards() {
-  const client = useQueryClient();
-
-  return useMutation({
-    mutationFn: ({ userId, boardIds }: { userId: string; boardIds: string[] }) =>
-      setUserBoards(userId, boardIds),
-    onSuccess: () => {
-      invalidateUsers(client);
-      invalidateWorkspaceMembers(client);
-    },
-  });
-}
-
-export function useUpdateWorkspaceMember() {
-  const invalidate = useWorkspaceMemberInvalidator();
-
-  return useMutation({
-    mutationFn: async ({
-      userId,
-      role,
-    }: {
-      userId: string;
-      role: Profile["role"];
-    }): Promise<Profile> => updateWorkspaceMember(userId, role),
-    onSuccess: invalidate,
-  });
-}
 
 /* ------------------------------------------------------------------ */
 /* Attachment uploader                                                 */
