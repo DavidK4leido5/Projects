@@ -353,18 +353,24 @@ export function BoardRow({
               />
             ) : null}
           </div>
-          <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
-            <span>{isPersonal ? "Personal · Private" : BOARD_KIND_LABEL[board.kind]}</span>
+          <p className="mt-0.5 flex min-w-0 items-center gap-1.5 overflow-hidden text-[11px] text-muted-foreground">
+            <span className="shrink-0 whitespace-nowrap">
+              {isPersonal ? "Personal · Private" : BOARD_KIND_LABEL[board.kind]}
+            </span>
             <span aria-hidden="true">·</span>
-            <span className="tabular-nums">
+            <span className="shrink-0 whitespace-nowrap tabular-nums">
               {totalTasks} {totalTasks === 1 ? "task" : "tasks"}
             </span>
             <span className="hidden sm:inline" aria-hidden="true">
               ·
             </span>
-            <span className="hidden tabular-nums sm:inline">{inProgress} in progress</span>
-            <span aria-hidden="true">·</span>
-            <span className="truncate">
+            <span className="hidden shrink-0 whitespace-nowrap tabular-nums sm:inline">
+              {inProgress} in progress
+            </span>
+            <span className="hidden sm:inline" aria-hidden="true">
+              ·
+            </span>
+            <span className="hidden truncate sm:inline">
               {creating ? "Saving…" : `Updated ${formatUpdatedAgo(board.updatedAt)}`}
             </span>
           </p>
