@@ -1,20 +1,30 @@
 import { Pencil } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
+import { TaskMarkdown } from "./task-markdown";
+import { TaskMarkdownEditor } from "./task-markdown-editor";
 
 interface TaskDescriptionProps {
   description?: string;
+  taskId: string;
+  boardId: string;
   onSave: (value: string) => void;
   /** False renders the description read-only, with no edit affordance. */
   canEdit?: boolean;
 }
 
 /**
- * Read/edit description with an auto-growing textarea (the shadcn textarea uses
- * field-sizing-content, so it grows with the text instead of scrolling).
+ * Read/edit description as Markdown. Images are uploaded to the task's private
+ * attachment storage and embedded as stable taskflow-image refs, so the saved
+ * Markdown doesn't contain an expiring signed URL.
  */
-export function TaskDescription({ description, onSave, canEdit = true }: TaskDescriptionProps) {
+export function TaskDescription({
+  description,
+  taskId,
+  boardId,
+  onSave,
+  canEdit = true,
+}: TaskDescriptionProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(description ?? "");
 
@@ -26,6 +36,11 @@ export function TaskDescription({ description, onSave, canEdit = true }: TaskDes
   function save() {
     if (!canEdit) return;
     onSave(draft.trim());
+    setEditing(false);
+  }
+
+  function cancel() {
+    setDraft(description ?? "");
     setEditing(false);
   }
 
@@ -49,30 +64,17 @@ export function TaskDescription({ description, onSave, canEdit = true }: TaskDes
       </div>
 
       {editing ? (
-        <div className="mt-2">
-          <label htmlFor="task-description-input" className="sr-only">
-            Task description
-          </label>
-          <Textarea
-            id="task-description-input"
-            autoFocus
+        <div>
+          <TaskMarkdownEditor
             value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") {
-                event.preventDefault();
-                setEditing(false);
-              }
-              if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-                event.preventDefault();
-                save();
-              }
-            }}
-            placeholder="Add context for the next person…"
-            className="min-h-24 text-[13px] leading-relaxed"
+            onChange={setDraft}
+            boardId={boardId}
+            taskId={taskId}
+            onSave={save}
+            onCancel={cancel}
           />
           <div className="mt-2 flex items-center justify-end gap-1.5">
-            <Button variant="ghost" size="sm" onClick={() => setEditing(false)}>
+            <Button variant="ghost" size="sm" onClick={cancel}>
               Cancel
             </Button>
             <Button size="sm" onClick={save}>
@@ -81,16 +83,14 @@ export function TaskDescription({ description, onSave, canEdit = true }: TaskDes
           </div>
         </div>
       ) : description ? (
-        <p className="mt-1.5 whitespace-pre-wrap text-[13px] leading-relaxed text-foreground/90">
-          {description}
-        </p>
+        <TaskMarkdown content={description} className="mt-1.5" />
       ) : canEdit ? (
         <button
           type="button"
           onClick={startEditing}
           className="mt-1.5 rounded-md text-left text-[13px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
         >
-          Add a description to give the next person context.
+          Add a Markdown description with images and details.
         </button>
       ) : (
         <p className="mt-1.5 text-[13px] text-muted-foreground">No description.</p>

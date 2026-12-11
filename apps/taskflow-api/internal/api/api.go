@@ -186,6 +186,8 @@ func (a *API) listTasks(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"tasks": tasks})
 }
 
+const maxDescriptionLength = 50_000
+
 type createTaskRequest struct {
 	BoardID        string  `json:"boardId"`
 	Title          string  `json:"title"`
@@ -223,7 +225,7 @@ func (a *API) createTask(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "subtitle is too long")
 		return
 	}
-	if len(request.Description) > 5000 {
+	if len(request.Description) > maxDescriptionLength {
 		writeError(w, http.StatusBadRequest, "description is too long")
 		return
 	}
@@ -331,6 +333,10 @@ func (a *API) patchTask(w http.ResponseWriter, r *http.Request) {
 	var request patchTaskRequest
 	if err := decodeJSON(r, &request); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if request.Description != nil && len(*request.Description) > maxDescriptionLength {
+		writeError(w, http.StatusBadRequest, "description is too long")
 		return
 	}
 	// Status and board changes are move semantics; every other field is a

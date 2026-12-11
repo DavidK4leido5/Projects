@@ -350,6 +350,8 @@ function TaskDetail({
             <div className="min-w-0 space-y-5 lg:col-start-1 lg:row-start-2 lg:space-y-6">
               <TaskDescription
                 description={task.description}
+                taskId={task.id}
+                boardId={task.boardId}
                 onSave={updateDescription}
                 canEdit={canEditDescription}
               />
