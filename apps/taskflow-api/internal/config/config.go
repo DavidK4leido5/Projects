@@ -33,6 +33,9 @@ type Config struct {
 	NotificationBatchMaxEvents int
 	NotificationBatchMaxAge    time.Duration
 	NotificationEmailEnabled   bool
+
+	DescriptionSweepInterval time.Duration
+	DescriptionSweepGrace    time.Duration
 }
 
 func Load() (Config, error) {
@@ -67,6 +70,8 @@ func Load() (Config, error) {
 		NotificationBatchMaxEvents: integer(getenv("NOTIFICATION_BATCH_MAX_EVENTS", "25"), 25),
 		NotificationBatchMaxAge:    durationOr(getenv("NOTIFICATION_BATCH_MAX_AGE", "5m"), 5*time.Minute),
 		NotificationEmailEnabled:   getenv("NOTIFICATION_EMAIL_ENABLED", "true") == "true",
+		DescriptionSweepInterval:   durationOr(getenv("DESCRIPTION_SWEEP_INTERVAL", "1h"), time.Hour),
+		DescriptionSweepGrace:      durationOr(getenv("DESCRIPTION_SWEEP_GRACE", "24h"), 24*time.Hour),
 	}
 
 	if cfg.DatabaseURL == "" {

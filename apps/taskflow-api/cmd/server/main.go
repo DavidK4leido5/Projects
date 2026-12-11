@@ -78,6 +78,7 @@ func main() {
 	logger.Info("email sender configured", "provider", mailer.Provider(), "from", cfg.EmailFrom)
 	workerService := worker.New(storeClient, queueClient, mailer, cfg, logger)
 	workerService.Run(ctx)
+	worker.NewDescriptionSweeper(storeClient, cfg, logger).Run(ctx)
 
 	handler := api.New(storeClient, authenticator, cfg, logger).Router()
 	server := &http.Server{
