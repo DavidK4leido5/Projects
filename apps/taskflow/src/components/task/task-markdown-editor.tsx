@@ -23,6 +23,7 @@ import {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { deleteAttachmentFile, registerDescriptionImage } from "@/lib/collab-api";
 import { useAttachmentUploader } from "@/hooks/use-collab";
 import { resolveAttachmentMimeType, validateAttachmentFile } from "@/lib/collab-api";
 import { attachmentMarkdownRef, markdownImageAlt } from "@/lib/markdown";
@@ -120,6 +121,12 @@ export function TaskMarkdownEditor({
       }
       try {
         const descriptor = await upload(file, { boardId, taskId, purpose: "description" });
+        try {
+          await registerDescriptionImage(taskId, descriptor.storagePath);
+        } catch (error) {
+          await deleteAttachmentFile(descriptor.storagePath).catch(() => undefined);
+          throw error;
+        }
         insertion += `![${markdownImageAlt(descriptor.fileName)}](${attachmentMarkdownRef(descriptor.storagePath)})\n`;
       } catch (error) {
         toast.error(error instanceof Error ? error.message : "The image upload failed.");

@@ -62,6 +62,7 @@ func (a *API) Router() http.Handler {
 	mux.Handle("POST /api/tasks", a.requireUser(http.HandlerFunc(a.createTask)))
 	mux.Handle("GET /api/tasks/{id}", a.requireUser(http.HandlerFunc(a.getTask)))
 	mux.Handle("PATCH /api/tasks/{id}", a.requireUser(http.HandlerFunc(a.patchTask)))
+	mux.Handle("POST /api/tasks/{id}/description-images", a.requireUser(http.HandlerFunc(a.registerDescriptionImage)))
 	mux.Handle("DELETE /api/tasks/{id}", a.requireUser(http.HandlerFunc(a.deleteTask)))
 	mux.Handle("PATCH /api/tasks/{id}/labels", a.requireUser(http.HandlerFunc(a.setTaskLabels)))
 	mux.Handle("PATCH /api/tasks/{id}/assignees", a.requireUser(http.HandlerFunc(a.setTaskAssignees)))

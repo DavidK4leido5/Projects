@@ -169,6 +169,18 @@ export async function uploadAttachmentFile(
   };
 }
 
+export async function deleteAttachmentFile(storagePath: string): Promise<void> {
+  const { error } = await supabase.storage.from(ATTACHMENT_BUCKET).remove([storagePath]);
+  if (error) throw new Error(error.message || "Could not remove the uploaded image.");
+}
+
+export async function registerDescriptionImage(taskId: string, storagePath: string): Promise<void> {
+  await apiRequest<void>(taskPath(taskId) + "/description-images", {
+    method: "POST",
+    body: { storagePath },
+  });
+}
+
 export async function createSignedAttachmentUrl(storagePath: string): Promise<string> {
   const { data, error } = await supabase.storage
     .from(ATTACHMENT_BUCKET)

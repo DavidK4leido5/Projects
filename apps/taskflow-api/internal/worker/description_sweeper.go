@@ -3,9 +3,6 @@ package worker
 import (
 	"context"
 	"log/slog"
-	"net/url"
-	"regexp"
-	"strings"
 	"time"
 
 	"github.com/davidk4leido5/taskflow-api/internal/config"
@@ -14,8 +11,6 @@ import (
 )
 
 const descriptionImageBucket = "taskflow-attachments"
-
-var descriptionImageRefPattern = regexp.MustCompile(`taskflow-image:([^\s)\"']+)`)
 
 type DescriptionSweeper struct {
 	store   *store.Store
@@ -67,46 +62,21 @@ func (s *DescriptionSweeper) Run(ctx context.Context) {
 }
 
 func (s *DescriptionSweeper) sweep(ctx context.Context) {
-	objects, err := s.store.DescriptionImageObjectsBefore(ctx, time.Now().Add(-s.config.DescriptionSweepGrace))
+	objects, err := s.store.UnreferencedDescriptionImagesBefore(ctx, time.Now().Add(-s.config.DescriptionSweepGrace))
 	if err != nil {
-		s.logger.Error("list stale description images", "error", err)
+		s.logger.Error("list orphaned description images", "error", err)
 		return
 	}
 	if len(objects) == 0 {
 		return
 	}
-	descriptions, err := s.store.ActiveDescriptionMarkdown(ctx)
-	if err != nil {
-		s.logger.Error("load active description markdown", "error", err)
+	if err := s.storage.DeleteObjects(ctx, descriptionImageBucket, objects, ""); err != nil {
+		s.logger.Error("delete orphaned description images", "error", err, "count", len(objects))
 		return
 	}
-	orphans := orphanedDescriptionImages(objects, descriptions)
-	if len(orphans) == 0 {
+	if err := s.store.DeleteDescriptionImageRowsByPath(ctx, objects); err != nil {
+		s.logger.Error("delete orphaned description image rows", "error", err, "count", len(objects))
 		return
 	}
-	if err := s.storage.DeleteObjects(ctx, descriptionImageBucket, orphans, ""); err != nil {
-		s.logger.Error("delete orphaned description images", "error", err, "count", len(orphans))
-		return
-	}
-	s.logger.Info("deleted orphaned description images", "count", len(orphans))
-}
-
-func orphanedDescriptionImages(objects, descriptions []string) []string {
-	referenced := make(map[string]struct{})
-	for _, description := range descriptions {
-		for _, match := range descriptionImageRefPattern.FindAllStringSubmatch(description, -1) {
-			decoded, err := url.PathUnescape(match[1])
-			if err == nil && decoded != "" {
-				referenced[decoded] = struct{}{}
-			}
-		}
-	}
-
-	orphans := make([]string, 0)
-	for _, object := range objects {
-		if _, ok := referenced[strings.TrimSpace(object)]; !ok {
-			orphans = append(orphans, object)
-		}
-	}
-	return orphans
+	s.logger.Info("deleted orphaned description images", "count", len(objects))
 }

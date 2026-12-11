@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+
+	"github.com/davidk4leido5/taskflow-api/internal/permissions"
 	"strings"
 )
 
@@ -44,6 +46,23 @@ func taskDescriptionImagePath(storagePath, boardID, taskID string) string {
 	return clean
 }
 
+func validDescriptionImagePaths(markdown, boardID, taskID string) []string {
+	paths := make([]string, 0)
+	seen := make(map[string]struct{})
+	for _, item := range descriptionImagePaths(markdown) {
+		valid := taskDescriptionImagePath(item, boardID, taskID)
+		if valid == "" {
+			continue
+		}
+		if _, ok := seen[valid]; ok {
+			continue
+		}
+		seen[valid] = struct{}{}
+		paths = append(paths, valid)
+	}
+	return paths
+}
+
 func removedDescriptionImages(oldMarkdown, newMarkdown, boardID, taskID string) []string {
 	current := make(map[string]struct{})
 	for _, item := range descriptionImagePaths(newMarkdown) {
@@ -77,19 +96,7 @@ func bearerToken(r *http.Request) string {
 }
 
 func (a *API) deleteDescriptionImages(ctx context.Context, accessToken, boardID, taskID string, markdown string) {
-	paths := make([]string, 0)
-	seen := make(map[string]struct{})
-	for _, item := range descriptionImagePaths(markdown) {
-		valid := taskDescriptionImagePath(item, boardID, taskID)
-		if valid == "" {
-			continue
-		}
-		if _, ok := seen[valid]; ok {
-			continue
-		}
-		seen[valid] = struct{}{}
-		paths = append(paths, valid)
-	}
+	paths := validDescriptionImagePaths(markdown, boardID, taskID)
 	if len(paths) == 0 {
 		return
 	}
@@ -99,19 +106,59 @@ func (a *API) deleteDescriptionImages(ctx context.Context, accessToken, boardID,
 	}
 	if err := a.storage.DeleteObjects(ctx, descriptionImageBucket, paths, accessToken); err != nil {
 		a.logger.Error("delete description images", "taskId", taskID, "error", err)
+		return
 	}
+	_ = a.store.DeleteDescriptionImageRows(ctx, taskID, paths)
 }
 
 func (a *API) deleteRemovedDescriptionImages(ctx context.Context, accessToken, boardID, taskID, oldMarkdown, newMarkdown string) {
-	paths := removedDescriptionImages(oldMarkdown, newMarkdown, boardID, taskID)
-	if len(paths) == 0 {
+	removed := removedDescriptionImages(oldMarkdown, newMarkdown, boardID, taskID)
+	if len(removed) > 0 && a.storage.Enabled(accessToken) {
+		if err := a.storage.DeleteObjects(ctx, descriptionImageBucket, removed, accessToken); err != nil {
+			a.logger.Error("delete removed description images", "taskId", taskID, "error", err)
+		} else {
+			_ = a.store.DeleteDescriptionImageRows(ctx, taskID, removed)
+		}
+	}
+	if paths := validDescriptionImagePaths(newMarkdown, boardID, taskID); len(paths) > 0 {
+		if err := a.store.SetDescriptionImageReferences(ctx, taskID, boardID, paths); err != nil {
+			a.logger.Error("track description image references", "taskId", taskID, "error", err)
+		}
+	}
+}
+
+func (a *API) registerDescriptionImage(w http.ResponseWriter, r *http.Request) {
+	user := currentUser(r)
+	taskID := r.PathValue("id")
+	if taskID == "" {
+		writeError(w, http.StatusBadRequest, "missing task id")
 		return
 	}
-	if !a.storage.Enabled(accessToken) {
-		a.logger.Warn("description image cleanup skipped: storage credentials not configured", "taskId", taskID)
+	var request map[string]string
+	if err := decodeJSON(r, &request); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	if err := a.storage.DeleteObjects(ctx, descriptionImageBucket, paths, accessToken); err != nil {
-		a.logger.Error("delete removed description images", "taskId", taskID, "error", err)
+	storagePath := strings.TrimSpace(request["storagePath"])
+	if storagePath == "" {
+		writeError(w, http.StatusBadRequest, "storagePath is required")
+		return
 	}
+	taskContext, ok := a.authorizeTaskAction(r.Context(), w, user, taskID, permissions.ActionTaskUpdate, permissions.Resource{
+		ChangedFields: []string{"description"},
+	})
+	if !ok {
+		return
+	}
+	valid := taskDescriptionImagePath(storagePath, taskContext.BoardID, taskID)
+	if valid == "" {
+		writeError(w, http.StatusBadRequest, "invalid description image path")
+		return
+	}
+	if err := a.store.RegisterDescriptionImage(r.Context(), taskID, taskContext.BoardID, valid); err != nil {
+		a.logger.Error("register description image", "error", err, "taskId", taskID)
+		writeError(w, http.StatusInternalServerError, "could not register the image")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
