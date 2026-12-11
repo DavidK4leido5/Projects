@@ -15,18 +15,23 @@ import (
 	"github.com/davidk4leido5/taskflow-api/internal/config"
 	"github.com/davidk4leido5/taskflow-api/internal/model"
 	"github.com/davidk4leido5/taskflow-api/internal/permissions"
+	"github.com/davidk4leido5/taskflow-api/internal/storage"
 	"github.com/davidk4leido5/taskflow-api/internal/store"
 )
 
 type API struct {
-	store  *store.Store
-	auth   *auth.Authenticator
-	config config.Config
-	logger *slog.Logger
+	store   *store.Store
+	auth    *auth.Authenticator
+	config  config.Config
+	logger  *slog.Logger
+	storage *storage.Client
 }
 
 func New(storeClient *store.Store, authenticator *auth.Authenticator, cfg config.Config, logger *slog.Logger) *API {
-	return &API{store: storeClient, auth: authenticator, config: cfg, logger: logger}
+	return &API{
+		store: storeClient, auth: authenticator, config: cfg, logger: logger,
+		storage: storage.New(cfg.SupabaseURL, cfg.SupabaseSecret),
+	}
 }
 
 func (a *API) Router() http.Handler {
@@ -495,6 +500,17 @@ func (a *API) patchTask(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	var oldDescription string
+	if request.Description != nil {
+		var descriptionErr error
+		oldDescription, descriptionErr = a.store.TaskDescription(r.Context(), id)
+		if descriptionErr != nil {
+			a.logger.Error("load task description", "error", descriptionErr, "taskId", id)
+			writeError(w, http.StatusInternalServerError, "could not update task")
+			return
+		}
+	}
+
 	task, err := a.store.UpdateTask(r.Context(), id, user.ID, user.Email, patch)
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "task not found")
@@ -512,6 +528,9 @@ func (a *API) patchTask(w http.ResponseWriter, r *http.Request) {
 		a.logger.Error("update task", "error", err)
 		writeError(w, http.StatusInternalServerError, "could not update task")
 		return
+	}
+	if request.Description != nil {
+		a.deleteRemovedDescriptionImages(r.Context(), bearerToken(r), taskContext.BoardID, id, oldDescription, *request.Description)
 	}
 	if request.TaskType != nil && task.TaskType != taskContext.TaskType {
 		_ = a.store.AddAudit(r.Context(), user.ID, "task.type_changed", "task", id,
@@ -533,10 +552,17 @@ func (a *API) deleteTask(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "missing task id")
 		return
 	}
-	if _, ok := a.authorizeTaskAction(r.Context(), w, user, id, permissions.ActionTaskDelete, permissions.Resource{}); !ok {
+	taskContext, ok := a.authorizeTaskAction(r.Context(), w, user, id, permissions.ActionTaskDelete, permissions.Resource{})
+	if !ok {
 		return
 	}
-	err := a.store.DeleteTask(r.Context(), id, user.ID)
+	description, err := a.store.TaskDescription(r.Context(), id)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		a.logger.Error("load task description", "error", err, "taskId", id)
+		writeError(w, http.StatusInternalServerError, "could not delete task")
+		return
+	}
+	err = a.store.DeleteTask(r.Context(), id, user.ID)
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "task not found")
 		return
@@ -547,6 +573,7 @@ func (a *API) deleteTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = a.store.AddAudit(r.Context(), user.ID, "task.delete", "task", id, nil, nil)
+	a.deleteDescriptionImages(r.Context(), bearerToken(r), taskContext.BoardID, id, description)
 	w.WriteHeader(http.StatusNoContent)
 }
 

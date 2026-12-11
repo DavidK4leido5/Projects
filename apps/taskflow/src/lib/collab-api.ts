@@ -56,6 +56,8 @@ export interface AttachmentDescriptor {
 export interface AttachmentUploadContext {
   boardId: string;
   taskId: string;
+  /** Description images live under a dedicated prefix for cleanup policies. */
+  purpose?: "description";
 }
 
 export interface AddBoardMemberInput {
@@ -138,12 +140,14 @@ export async function uploadAttachmentFile(
 
   const mimeType = resolveAttachmentMimeType(file);
   const fileName = sanitizeFileName(file.name);
+  const folder = context.purpose === "description" ? "description/" : "";
   const storagePath =
     "boards/" +
     context.boardId +
     "/tasks/" +
     context.taskId +
     "/" +
+    folder +
     crypto.randomUUID() +
     "-" +
     fileName;

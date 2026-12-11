@@ -13,6 +13,7 @@ type Config struct {
 	DatabaseURL       string
 	JWTSecret         string
 	SupabaseURL       string
+	SupabaseSecret    string
 	JWKSURL           string
 	CORSOrigins       []string
 	RunWorkers        bool
@@ -46,6 +47,7 @@ func Load() (Config, error) {
 		DatabaseURL:       os.Getenv("DATABASE_URL"),
 		JWTSecret:         os.Getenv("SUPABASE_JWT_SECRET"),
 		SupabaseURL:       supabaseURL,
+		SupabaseSecret:    strings.TrimSpace(os.Getenv("SUPABASE_SECRET")),
 		JWKSURL:           jwksURL,
 		CORSOrigins:       split(getenv("CORS_ORIGINS", "http://localhost:5173")),
 		RunWorkers:        getenv("RUN_WORKERS", "true") == "true",

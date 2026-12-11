@@ -395,6 +395,17 @@ func (s *Store) MarkEmailFailure(ctx context.Context, eventID, errMessage string
 	return err
 }
 
+func (s *Store) TaskDescription(ctx context.Context, id string) (string, error) {
+	var description string
+	err := s.pool.QueryRow(ctx, `
+		select description from taskflow.tasks where id = $1 and deleted_at is null
+	`, id).Scan(&description)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return description, err
+}
+
 func (s *Store) TaskByID(ctx context.Context, id string) (model.Task, error) {
 	row := s.pool.QueryRow(ctx, `
 		select `+taskColumns+` from taskflow.tasks where id = $1 and deleted_at is null

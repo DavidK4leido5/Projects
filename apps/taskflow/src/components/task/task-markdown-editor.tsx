@@ -119,7 +119,7 @@ export function TaskMarkdownEditor({
         continue;
       }
       try {
-        const descriptor = await upload(file, { boardId, taskId });
+        const descriptor = await upload(file, { boardId, taskId, purpose: "description" });
         insertion += `![${markdownImageAlt(descriptor.fileName)}](${attachmentMarkdownRef(descriptor.storagePath)})\n`;
       } catch (error) {
         toast.error(error instanceof Error ? error.message : "The image upload failed.");
