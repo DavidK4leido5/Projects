@@ -13,9 +13,10 @@ const (
 
 func TestMentionIDsFromCommentHTML(t *testing.T) {
 	cases := []struct {
-		name string
-		html string
-		want []string
+		name         string
+		html         string
+		want         []string
+		wantEveryone bool
 	}{
 		{
 			name: "extracts mentions in order and ignores other spans",
@@ -57,12 +58,27 @@ func TestMentionIDsFromCommentHTML(t *testing.T) {
 			html: `<p>hello <strong>world</strong></p>`,
 			want: []string{},
 		},
+		{
+			name:         "detects everyone special mention",
+			html:         `<p><span data-type="mention" data-id="everyone" data-label="Everyone">@Everyone</span> please read.</p>`,
+			want:         []string{},
+			wantEveryone: true,
+		},
+		{
+			name:         "detects everyone case-insensitively alongside users",
+			html:         `<span data-type="mention" data-id="Everyone">@Everyone</span><span data-type="mention" data-id="` + mentionUserA + `">@Ada</span>`,
+			want:         []string{mentionUserA},
+			wantEveryone: true,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := mentionIDsFromCommentHTML(tc.html)
+			got, everyone := mentionIDsFromCommentHTML(tc.html)
 			if !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("mentionIDsFromCommentHTML(%q) = %#v, want %#v", tc.html, got, tc.want)
+			}
+			if everyone != tc.wantEveryone {
+				t.Fatalf("mentionIDsFromCommentHTML(%q) everyone = %v, want %v", tc.html, everyone, tc.wantEveryone)
 			}
 		})
 	}
@@ -73,7 +89,7 @@ func TestMentionIDsFromCommentHTMLDropsUnsafeIDs(t *testing.T) {
 	// that is not a UUID. The parser must drop it instead of handing it to the
 	// store or an email job.
 	html := sanitizeHTML(`<span data-type="mention" data-id="../../etc/passwd">@x</span>`)
-	if got := mentionIDsFromCommentHTML(html); len(got) != 0 {
-		t.Fatalf("unsafe mention id must be dropped, got %#v", got)
+	if got, everyone := mentionIDsFromCommentHTML(html); len(got) != 0 || everyone {
+		t.Fatalf("unsafe mention id must be dropped, got %#v everyone=%v", got, everyone)
 	}
 }

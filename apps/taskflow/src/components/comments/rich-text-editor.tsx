@@ -22,9 +22,17 @@ import UnderlineExtension from "@tiptap/extension-underline";
 import { EditorContent, ReactRenderer, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { Button } from "@/components/ui/button";
+import { mentionIdsFromHtml } from "@/lib/collab-utils";
 import { cn } from "@/lib/utils";
 import type { Member } from "@/types/task";
 import { MentionList, type MentionListHandle } from "./mention-list";
+
+const EVERYONE_MENTION_ID = "everyone";
+const EVERYONE_MEMBER: Member = {
+  id: EVERYONE_MENTION_ID,
+  name: "Everyone",
+  email: "Notify all board members",
+};
 
 interface RichTextEditorProps {
   initialContent?: string;
@@ -85,6 +93,8 @@ export function RichTextEditor({
   ariaLabel = "Comment editor",
   onReady,
 }: RichTextEditorProps) {
+  const membersRef = useRef(members);
+  const mentionedIdsRef = useRef<Set<string>>(new Set(mentionIdsFromHtml(initialContent)));
   const onChangeRef = useRef(onChange);
   const onSubmitRef = useRef(onSubmit);
   const onEscapeRef = useRef(onEscape);
@@ -118,19 +128,31 @@ export function RichTextEditor({
         suggestion: {
           char: "@",
           items: ({ query }) => {
+            const mentioned = mentionedIdsRef.current;
+            // @everyone already covers every board member; do not offer any
+            // other mention once it is in the comment.
+            if (mentioned.has(EVERYONE_MENTION_ID)) return [];
             const needle = query.trim().toLowerCase();
-            return members
-              .filter((member) => {
-                if (!needle) return true;
-                return (
-                  member.name.toLowerCase().includes(needle) ||
-                  (member.email ?? "").toLowerCase().includes(needle)
-                );
-              })
-              .slice(0, 8);
+            const available = membersRef.current.filter((member) => !mentioned.has(member.id));
+            const matches = available.filter((member) => {
+              if (!needle) return true;
+              return (
+                member.name.toLowerCase().includes(needle) ||
+                (member.email ?? "").toLowerCase().includes(needle)
+              );
+            });
+            const everyoneMatches =
+              !needle ||
+              "everyone".includes(needle) ||
+              "notify all board members".includes(needle);
+            const options = everyoneMatches ? [EVERYONE_MEMBER, ...matches] : matches;
+            return options.slice(0, 8);
           },
           command: ({ editor: currentEditor, range, props }) => {
             const member = props as unknown as Member;
+            const mentioned = mentionedIdsRef.current;
+            // Guard against stale suggestion state and repeated selection.
+            if (mentioned.has(member.id)) return;
             currentEditor
               .chain()
               .focus()
@@ -142,6 +164,7 @@ export function RichTextEditor({
                 { type: "text", text: " " },
               ])
               .run();
+            mentioned.add(member.id);
           },
           render: () => ({
             onStart: (props) => {
@@ -181,9 +204,15 @@ export function RichTextEditor({
       },
     },
     onUpdate: ({ editor: currentEditor }) => {
-      onChangeRef.current(currentEditor.getHTML(), currentEditor.getText());
+      const html = currentEditor.getHTML();
+      mentionedIdsRef.current = new Set(mentionIdsFromHtml(html));
+      onChangeRef.current(html, currentEditor.getText());
     },
   });
+
+  useEffect(() => {
+    membersRef.current = members;
+  }, [members]);
 
   useEffect(() => {
     onChangeRef.current = onChange;

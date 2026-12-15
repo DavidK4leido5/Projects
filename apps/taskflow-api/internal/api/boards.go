@@ -857,7 +857,7 @@ func (a *API) createComment(w http.ResponseWriter, r *http.Request) {
 	}
 	// Mentions are derived from the sanitized HTML, never from the request's
 	// mentionIds list.
-	mentionIDs := mentionIDsFromCommentHTML(bodyHTML)
+	mentionIDs, mentionEveryone := mentionIDsFromCommentHTML(bodyHTML)
 
 	attachments := make([]store.CommentAttachmentInput, 0, len(request.Attachments))
 	for _, item := range request.Attachments {
@@ -876,7 +876,7 @@ func (a *API) createComment(w http.ResponseWriter, r *http.Request) {
 		TaskID: taskID, AuthorID: user.ID, AuthorEmail: user.Email,
 		Kind: kind, Title: title, BodyHTML: bodyHTML, PlainText: plainText,
 		ParentID: request.ParentID, AssigneeID: request.AssigneeID,
-		MentionIDs: mentionIDs, NotificationEmailEnabled: a.config.NotificationEmailEnabled,
+		MentionIDs: mentionIDs, MentionEveryone: mentionEveryone, NotificationEmailEnabled: a.config.NotificationEmailEnabled,
 		Attachments: attachments,
 	})
 	if errors.Is(err, store.ErrInvalidParent) {

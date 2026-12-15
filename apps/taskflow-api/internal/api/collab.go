@@ -83,6 +83,7 @@ func (a *API) patchComment(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var mentionIDs []string
+	var mentionEveryone bool
 	if request.PlainText != nil {
 		plain := strings.TrimSpace(*request.PlainText)
 		if plain == "" || len(plain) > 20000 {
@@ -100,7 +101,7 @@ func (a *API) patchComment(w http.ResponseWriter, r *http.Request) {
 		}
 		// Mentions are derived from the sanitized HTML so an edit to add a
 		// mention can be diffed against the stored mentions.
-		mentionIDs = mentionIDsFromCommentHTML(htmlBody)
+		mentionIDs, mentionEveryone = mentionIDsFromCommentHTML(htmlBody)
 		request.PlainText = &plain
 		request.BodyHTML = &htmlBody
 	}
@@ -125,7 +126,7 @@ func (a *API) patchComment(w http.ResponseWriter, r *http.Request) {
 	}
 	err = a.store.UpdateThreadComment(r.Context(), commentID, user.ID, store.UpdateCommentInput{
 		BodyHTML: request.BodyHTML, PlainText: request.PlainText,
-		MentionIDs: mentionIDs, NotificationEmailEnabled: a.config.NotificationEmailEnabled,
+		MentionIDs: mentionIDs, MentionEveryone: mentionEveryone, NotificationEmailEnabled: a.config.NotificationEmailEnabled,
 		Resolved: request.Resolved, AssigneeSet: request.AssigneeID.Set,
 		AssigneeID: request.AssigneeID.Value, Pinned: request.Pinned,
 	})

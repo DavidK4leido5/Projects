@@ -42,6 +42,7 @@ type CreateCommentInput struct {
 	ParentID                 *string
 	AssigneeID               *string
 	MentionIDs               []string
+	MentionEveryone          bool
 	NotificationEmailEnabled bool
 	Attachments              []CommentAttachmentInput
 }
@@ -50,6 +51,7 @@ type UpdateCommentInput struct {
 	BodyHTML                 *string
 	PlainText                *string
 	MentionIDs               []string
+	MentionEveryone          bool
 	NotificationEmailEnabled bool
 	Resolved                 *bool
 	AssigneeSet              bool
@@ -392,7 +394,7 @@ func (s *Store) CreateThreadComment(ctx context.Context, input CreateCommentInpu
 			return "", ErrInvalidComment
 		}
 	}
-	mentionIDs, mentionStrings, err := resolveCommentMentions(ctx, tx, boardID, input.AuthorID, input.MentionIDs, nil)
+	mentionIDs, mentionStrings, err := resolveCommentMentions(ctx, tx, boardID, input.AuthorID, input.MentionIDs, nil, input.MentionEveryone)
 	if err != nil {
 		return "", err
 	}
@@ -592,7 +594,7 @@ func (s *Store) UpdateThreadComment(ctx context.Context, id, actorID string, inp
 			return err
 		}
 		previousMentions := splitMentionIDs(oldMentions)
-		mentionIDs, mentionStrings, err := resolveCommentMentions(ctx, tx, boardID, actorID, input.MentionIDs, previousMentions)
+		mentionIDs, mentionStrings, err := resolveCommentMentions(ctx, tx, boardID, actorID, input.MentionIDs, previousMentions, input.MentionEveryone)
 		if err != nil {
 			return err
 		}

@@ -13,7 +13,7 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { ACTIONS } from "@/permissions/policy";
 import { useAppStore } from "@/stores/app-store";
 import type { CreateCommentInput, TaskComment, UpdateCommentInput } from "@/types/collab";
-import type { Task } from "@/types/task";
+import type { Member, Task } from "@/types/task";
 import { CommentsHeader } from "./comments-header";
 import { CommentFeed } from "./comment-feed";
 import { CommentComposer } from "./comment-composer";
@@ -22,6 +22,15 @@ import { TypingIndicator, useTypingPresence } from "./typing-indicator";
 export function CommentsPanel({ task }: { task: Task }) {
   const thread = useTaskThread(task.id);
   const boardMembers = useBoardMembers(task.boardId);
+  const mentionMembers: Member[] = boardMembers
+    .filter((member) => member.isActive)
+    .map((member) => ({
+      id: member.userId,
+      name: member.name,
+      email: member.email,
+      avatarUrl: member.avatarUrl,
+      role: member.role,
+    }));
   const { currentUser, members } = useWorkspace();
   const { can } = usePermissions();
   const canComment = can(ACTIONS.commentCreate, { boardId: task.boardId });
@@ -186,7 +195,7 @@ export function CommentsPanel({ task }: { task: Task }) {
           key={task.id}
           taskId={task.id}
           boardId={task.boardId}
-          members={members}
+          members={mentionMembers}
           editing={editing}
           onCreate={handleCreate}
           onUpdate={handleUpdate}

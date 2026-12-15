@@ -34,13 +34,45 @@ type commentMentionDelivery struct {
 // resolveCommentMentions parses and validates mention IDs with the rules
 // comment writes have always used: valid UUIDs of active board members (or
 // active workspace admins), deduplicated, with the actor excluded.
+func activeBoardMemberIDs(ctx context.Context, tx pgx.Tx, boardID string) ([]string, error) {
+	rows, err := tx.Query(ctx, `
+		select bm.user_id::text
+		from taskflow.board_members bm
+		join taskflow.workspace_members wm on wm.user_id = bm.user_id
+		where bm.board_id = $1 and wm.is_active
+		order by bm.user_id
+	`, boardID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	ids := make([]string, 0)
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
 func resolveCommentMentions(
 	ctx context.Context,
 	tx pgx.Tx,
 	boardID, actorID string,
 	rawIDs []string,
 	existingMentions []string,
+	everyone bool,
 ) ([]uuid.UUID, []string, error) {
+	if everyone {
+		memberIDs, err := activeBoardMemberIDs(ctx, tx, boardID)
+		if err != nil {
+			return nil, nil, err
+		}
+		rawIDs = append(append([]string{}, rawIDs...), memberIDs...)
+	}
 	mentionUUIDs := make([]uuid.UUID, 0, len(rawIDs))
 	mentionStrings := make([]string, 0, len(rawIDs))
 	seen := make(map[string]bool, len(rawIDs))
