@@ -220,14 +220,14 @@ func dailyDigestIdempotencyKey(userID, digestDate string) string {
 	return "daily-digest:" + userID + ":" + digestDate
 }
 
-// dailyDigestEmailMessage builds the provider message. Task stays empty so the
-// shared HTML renderer does not add a single-task footer to a multi-task
-// digest.
+// dailyDigestEmailMessage builds the provider message. HTML carries the branded
+// digest template; Task stays empty so no single-task footer is added.
 func dailyDigestEmailMessage(to, userID, digestDate string, digest notification.Digest) email.Message {
 	return email.Message{
 		To:             to,
 		Subject:        digest.Subject,
 		Body:           digest.EmailBody,
+		HTML:           digest.EmailHTML,
 		IdempotencyKey: dailyDigestIdempotencyKey(userID, digestDate),
 	}
 }

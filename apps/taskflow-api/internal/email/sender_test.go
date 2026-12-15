@@ -30,6 +30,13 @@ func TestRenderHTMLEscapesUserContent(t *testing.T) {
 	}
 }
 
+func TestRenderHTMLUsesProvidedTemplate(t *testing.T) {
+	template := "<!doctype html><html><body><p>Custom digest</p></body></html>"
+	if got := renderHTML(Message{Subject: "Ignored", Body: "plain", HTML: template}); got != template {
+		t.Fatalf("renderHTML should return the supplied HTML, got %q", got)
+	}
+}
+
 func TestProviderSelection(t *testing.T) {
 	validFrom := "Taskflow <sender@gmail.com>"
 	cases := []struct {

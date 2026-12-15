@@ -56,6 +56,9 @@ type Message struct {
 	Subject string
 	Task    string
 	Body    string
+	// HTML overrides the default plain-text renderer when a sender supplies a
+	// complete, already-escaped email body (for example the daily digest).
+	HTML    string
 	EventID string
 	// IdempotencyKey overrides EventID for the provider idempotency header.
 	// Batched notification email uses the stable batchId:toEmail key.
@@ -297,6 +300,9 @@ func isPermanentStatus(status int) bool {
 }
 
 func renderHTML(message Message) string {
+	if strings.TrimSpace(message.HTML) != "" {
+		return message.HTML
+	}
 	body := strings.ReplaceAll(html.EscapeString(message.Body), "\n", "<br>\n")
 	// Board invitations have no task, so omit the task footer rather than
 	// render an empty label.

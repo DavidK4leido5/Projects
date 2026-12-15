@@ -61,11 +61,14 @@ func TestDailyDigestEmailMessage(t *testing.T) {
 	if message.To != "maya@example.com" {
 		t.Fatalf("to = %q", message.To)
 	}
-	if message.Subject != "Daily summary: 1 due, 1 update" || message.Subject != digest.Subject {
+	if message.Subject != "Taskflow daily summary: 1 due, 1 update" || message.Subject != digest.Subject {
 		t.Fatalf("subject = %q", message.Subject)
 	}
 	if message.Body != digest.EmailBody {
 		t.Fatal("body must be the digest email body")
+	}
+	if message.HTML == "" || !strings.Contains(message.HTML, "<html") || !strings.Contains(message.HTML, "Open Taskflow") {
+		t.Fatal("digest email must carry the branded HTML template")
 	}
 	if message.Task != "" {
 		t.Fatalf("digest email must not carry a single-task footer, got %q", message.Task)
@@ -78,9 +81,10 @@ func TestDailyDigestEmailMessage(t *testing.T) {
 	}
 	for _, want := range []string{
 		"Hi Maya,",
+		"Your daily summary for Tuesday, December 15, 2026.",
 		"DUE SOON & OVERDUE",
 		"UPDATES TO YOUR TASKS",
-		"View your tasks: https://taskflow.example/my-tasks",
+		"Open Taskflow: https://taskflow.example/my-tasks",
 	} {
 		if !strings.Contains(message.Body, want) {
 			t.Fatalf("email body missing %q:\n%s", want, message.Body)

@@ -70,8 +70,8 @@ func TestBuildDigestRemindersOnly(t *testing.T) {
 	if digest.Title != "Daily summary: 3 due" {
 		t.Fatalf("title = %q", digest.Title)
 	}
-	if digest.Subject != digest.Title {
-		t.Fatalf("subject = %q, want title %q", digest.Subject, digest.Title)
+	if digest.Subject != "Taskflow daily summary: 3 due" {
+		t.Fatalf("subject = %q", digest.Subject)
 	}
 	if digest.Body != strings.Join(digest.Lines, "\n") {
 		t.Fatalf("body must be joined lines: %q", digest.Body)
@@ -87,12 +87,12 @@ func TestBuildDigestRemindersOnly(t *testing.T) {
 	}
 	for _, want := range []string{
 		"Hi Maya,",
-		"Here is your Taskflow daily summary for Dec 15, 2026.",
+		"Your daily summary for Tuesday, December 15, 2026.",
 		"DUE SOON & OVERDUE",
-		"- Overdue (Dec 14): Finalize launch plan (Website Refresh)",
-		"- Due today: Review copy (Website Refresh)",
-		"- Due tomorrow: Draft agenda",
-		"View your tasks: https://app.example.com/my-tasks",
+		"Finalize launch plan\nWebsite Refresh · Overdue, due Dec 14",
+		"Review copy\nWebsite Refresh · Due today",
+		"Draft agenda\nDue tomorrow",
+		"Open Taskflow: https://app.example.com/my-tasks",
 	} {
 		if !strings.Contains(digest.EmailBody, want) {
 			t.Fatalf("email body missing %q:\n%s", want, digest.EmailBody)
@@ -100,6 +100,9 @@ func TestBuildDigestRemindersOnly(t *testing.T) {
 	}
 	if strings.Contains(digest.EmailBody, "UPDATES TO YOUR TASKS") {
 		t.Fatalf("reminders-only email must omit the updates section:\n%s", digest.EmailBody)
+	}
+	if !strings.Contains(digest.EmailHTML, "<html") || !strings.Contains(digest.EmailHTML, "Your daily summary") {
+		t.Fatal("digest must include the branded HTML email")
 	}
 }
 
@@ -119,6 +122,9 @@ func TestBuildDigestUpdatesOnlyAndOrdering(t *testing.T) {
 	}
 	if digest.Title != "Daily summary: 3 updates" {
 		t.Fatalf("title = %q", digest.Title)
+	}
+	if digest.Subject != "Taskflow daily summary: 3 updates" {
+		t.Fatalf("subject = %q", digest.Subject)
 	}
 	if got := strings.Join(digest.Kinds, ","); got != "digest,update" {
 		t.Fatalf("kinds = %q", got)
@@ -142,6 +148,20 @@ func TestBuildDigestUpdatesOnlyAndOrdering(t *testing.T) {
 	}
 	if !strings.Contains(digest.EmailBody, "Hi there,") {
 		t.Fatalf("blank name must fall back to a generic greeting:\n%s", digest.EmailBody)
+	}
+	for _, want := range []string{
+		"Beta\nWebsite Refresh\n- Moved from To Do to In Progress",
+		"Alpha\nOps\n- Description updated",
+		"Zeta\nOps\n- Priority set to High",
+	} {
+		if !strings.Contains(digest.EmailBody, want) {
+			t.Fatalf("email body missing grouped block %q:\n%s", want, digest.EmailBody)
+		}
+	}
+	for _, old := range []string{"Beta (Website Refresh):", "Alpha (Ops):", "Zeta (Ops):"} {
+		if strings.Contains(digest.EmailBody, old) {
+			t.Fatalf("email body still repeats the task reference %q:\n%s", old, digest.EmailBody)
+		}
 	}
 }
 
@@ -179,10 +199,19 @@ func TestBuildDigestTitleAndKindsForBoth(t *testing.T) {
 	if !strings.Contains(digest.Body, "Due tomorrow: Review copy") || !strings.Contains(digest.Body, "Ship it (Website Refresh): moved this task") {
 		t.Fatalf("body missing expected content:\n%s", digest.Body)
 	}
-	for _, want := range []string{"DUE SOON & OVERDUE", "UPDATES TO YOUR TASKS", "- Due today: Ship it (Website Refresh)", "- Ship it (Website Refresh): moved this task from To Do to In Progress"} {
+	for _, want := range []string{
+		"DUE SOON & OVERDUE",
+		"UPDATES TO YOUR TASKS",
+		"Ship it\nWebsite Refresh · Due today",
+		"Ship it\nWebsite Refresh\n- Moved from To Do to In Progress",
+		"Draft agenda\nOps\n- Comment: Can you take a look?",
+	} {
 		if !strings.Contains(digest.EmailBody, want) {
 			t.Fatalf("email body missing %q:\n%s", want, digest.EmailBody)
 		}
+	}
+	if digest.Subject != "Taskflow daily summary: 2 due, 3 updates" {
+		t.Fatalf("subject = %q", digest.Subject)
 	}
 	payload := digest.Payload()
 	if got := payload["href"]; got != "/my-tasks" {

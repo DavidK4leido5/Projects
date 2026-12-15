@@ -69,6 +69,7 @@ type Digest struct {
 	Lines         []string
 	Body          string
 	EmailBody     string
+	EmailHTML     string
 	Kinds         []string
 	Href          string
 	EventCount    int
@@ -96,10 +97,11 @@ func BuildDigest(input DigestInput) (Digest, bool) {
 	title := digestTitle(reminderCount, updateCount)
 	return Digest{
 		Title:         title,
-		Subject:       title,
+		Subject:       digestSubject(reminderCount, updateCount),
 		Lines:         lines,
 		Body:          strings.Join(lines, "\n"),
 		EmailBody:     digestEmailBody(input, reminders, updates),
+		EmailHTML:     digestEmailHTML(input, reminders, updates),
 		Kinds:         digestKinds(reminderCount, updateCount),
 		Href:          DigestHref,
 		EventCount:    reminderCount + updateCount,
@@ -285,6 +287,21 @@ func digestTitle(reminders, updates int) string {
 	return "Daily summary: " + strings.Join(parts, ", ")
 }
 
+func digestSubject(reminders, updates int) string {
+	parts := make([]string, 0, 2)
+	if reminders > 0 {
+		parts = append(parts, fmt.Sprintf("%d due", reminders))
+	}
+	if updates > 0 {
+		label := "updates"
+		if updates == 1 {
+			label = "update"
+		}
+		parts = append(parts, fmt.Sprintf("%d %s", updates, label))
+	}
+	return "Taskflow daily summary: " + strings.Join(parts, ", ")
+}
+
 func digestKinds(reminders, updates int) []string {
 	kinds := []string{DigestKindDigest}
 	if updates > 0 {
@@ -294,54 +311,6 @@ func digestKinds(reminders, updates int) []string {
 		kinds = append(kinds, DigestKindReminder)
 	}
 	return kinds
-}
-
-func digestEmailBody(input DigestInput, reminders []Reminder, updates []Update) string {
-	var builder strings.Builder
-	if name := strings.TrimSpace(input.UserName); name != "" {
-		builder.WriteString("Hi ")
-		builder.WriteString(name)
-		builder.WriteString(",\n\n")
-	} else {
-		builder.WriteString("Hi there,\n\n")
-	}
-	builder.WriteString("Here is your Taskflow daily summary for ")
-	builder.WriteString(digestTodayLabel(input.Today))
-	builder.WriteString(".\n")
-
-	if len(reminders) > 0 {
-		builder.WriteString("\nDUE SOON & OVERDUE\n")
-		for _, reminder := range reminders {
-			builder.WriteString("- ")
-			builder.WriteString(reminderLine(reminder, input.Today))
-			builder.WriteString("\n")
-		}
-	}
-	if updateLines := updateSectionLines(updates); len(updateLines) > 0 {
-		builder.WriteString("\nUPDATES TO YOUR TASKS\n")
-		for _, line := range updateLines {
-			builder.WriteString("- ")
-			builder.WriteString(line)
-			builder.WriteString("\n")
-		}
-	}
-	builder.WriteString("\nView your tasks: ")
-	builder.WriteString(strings.TrimRight(strings.TrimSpace(input.AppURL), "/"))
-	builder.WriteString(DigestHref)
-	builder.WriteString("\n")
-	return builder.String()
-}
-
-func digestTodayLabel(today string) string {
-	today = strings.TrimSpace(today)
-	parsed, err := time.Parse(digestDateLayout, today)
-	if err != nil {
-		if today != "" {
-			return today
-		}
-		return "today"
-	}
-	return parsed.Format("Jan 2, 2006")
 }
 
 // digestDateLabel formats a due date as Jan 2, adding the year when it is not
