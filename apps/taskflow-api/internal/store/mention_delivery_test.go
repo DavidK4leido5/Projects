@@ -62,8 +62,18 @@ func TestCapMentionCommentText(t *testing.T) {
 	if got != "héllo..." || len([]rune(got)) > 8 {
 		t.Fatalf("truncated unicode = %q", got)
 	}
-	long := strings.Repeat("x", 5000)
+	long := strings.Repeat("x", 21000)
 	if got := capMentionCommentText(long, maxMentionCommentRunes); len([]rune(got)) != maxMentionCommentRunes {
 		t.Fatalf("cap length = %d, want %d", len([]rune(got)), maxMentionCommentRunes)
+	}
+}
+
+func TestMergeMentionIDs(t *testing.T) {
+	a := "11111111-1111-4111-8111-111111111111"
+	b := "22222222-2222-4222-8222-222222222222"
+	got := mergeMentionIDs([]string{a}, []string{b, a})
+	want := []string{a, b}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("mergeMentionIDs() = %#v, want %#v", got, want)
 	}
 }

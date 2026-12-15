@@ -13,9 +13,9 @@ import (
 	"github.com/davidk4leido5/taskflow-api/internal/permissions"
 )
 
-// maxMentionCommentRunes caps the comment text carried on a direct mention
-// email job so a pasted wall of text cannot bloat the queue payload.
-const maxMentionCommentRunes = 4000
+// maxMentionCommentRunes matches the API comment limit (20,000 bytes), so the
+// direct email carries the full comment rather than a truncated copy.
+const maxMentionCommentRunes = 20000
 
 // commentMentionDelivery is one direct mention delivery pass. A new comment
 // uses the comment ID as BatchID so a replayed write is idempotent; an edit
@@ -39,10 +39,17 @@ func resolveCommentMentions(
 	tx pgx.Tx,
 	boardID, actorID string,
 	rawIDs []string,
+	existingMentions []string,
 ) ([]uuid.UUID, []string, error) {
 	mentionUUIDs := make([]uuid.UUID, 0, len(rawIDs))
 	mentionStrings := make([]string, 0, len(rawIDs))
 	seen := make(map[string]bool, len(rawIDs))
+	existing := make(map[string]bool, len(existingMentions))
+	for _, id := range existingMentions {
+		if id = strings.TrimSpace(id); id != "" {
+			existing[id] = true
+		}
+	}
 	for _, raw := range rawIDs {
 		id, err := uuid.Parse(strings.TrimSpace(raw))
 		if err != nil {
@@ -52,18 +59,81 @@ func resolveCommentMentions(
 		if strings.EqualFold(canonical, strings.TrimSpace(actorID)) || seen[canonical] {
 			continue
 		}
-		ok, err := boardUserExists(ctx, tx, boardID, canonical)
-		if err != nil {
-			return nil, nil, err
-		}
-		if !ok {
-			return nil, nil, ErrInvalidComment
+		// A mention already present on the comment may refer to someone who has
+		// since left the board or was deactivated. Preserve it so editing older
+		// text does not fail, but validate every newly added mention strictly.
+		if !existing[canonical] {
+			ok, err := boardUserExists(ctx, tx, boardID, canonical)
+			if err != nil {
+				return nil, nil, err
+			}
+			if !ok {
+				return nil, nil, ErrInvalidComment
+			}
 		}
 		seen[canonical] = true
 		mentionUUIDs = append(mentionUUIDs, id)
 		mentionStrings = append(mentionStrings, canonical)
 	}
 	return mentionUUIDs, mentionStrings, nil
+}
+
+// mergeMentionIDs returns previous followed by newly added IDs, preserving
+// first-appearance order and deduplicating.
+func mergeMentionIDs(previous, added []string) []string {
+	merged := make([]string, 0, len(previous)+len(added))
+	seen := make(map[string]bool, len(previous)+len(added))
+	for _, id := range append(append([]string{}, previous...), added...) {
+		if id = strings.TrimSpace(id); id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		merged = append(merged, id)
+	}
+	return merged
+}
+
+// mergePendingCommentMentionPayload adds newly direct-notified mentions to the
+// comment's still-pending notification event. Without this, a mention added by
+// an edit before the batch flush could also reach the user through the watcher,
+// assignee, or parent-author branch for the original comment.
+func (s *Store) mergePendingCommentMentionPayload(ctx context.Context, tx pgx.Tx, taskID, commentID string, added []string) error {
+	if len(added) == 0 {
+		return nil
+	}
+	var eventID string
+	var raw []byte
+	err := tx.QueryRow(ctx, `
+		select id::text, payload
+		from taskflow.notification_events
+		where task_id = $1
+		  and type = $2
+		  and batch_id is null
+		  and payload->>'commentId' = $3
+		for update
+	`, taskID, notification.EventCommentAdded, commentID).Scan(&eventID, &raw)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	payload := map[string]any{}
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &payload); err != nil {
+			return err
+		}
+	}
+	payload["mentionIds"] = mergeMentionIDs(notification.MentionIDs(payload), added)
+	payload[notification.PayloadMentionsHandled] = true
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `
+		update taskflow.notification_events set payload = $2::jsonb where id = $1
+	`, eventID, string(encoded))
+	return err
 }
 
 // splitMentionIDs reads the comma-joined comments.mentions list used by Thread.

@@ -9,9 +9,9 @@ const (
 	// mentionTaskFallback keeps the subject and body readable when a job has no
 	// task title.
 	mentionTaskFallback = "this task"
-	// maxMentionCommentRunes caps the comment text in a direct mention email so
-	// one pasted wall of text cannot bloat the message. Normal comments fit.
-	maxMentionCommentRunes = 4000
+	// maxMentionCommentRunes matches the API comment limit (20,000 bytes), so
+	// every valid comment is carried in full. The cap is defensive only.
+	maxMentionCommentRunes = 20000
 )
 
 // MentionSubject renders the subject for a direct comment-mention email:
@@ -23,7 +23,7 @@ func MentionSubject(actorName, taskTitle string) string {
 
 // MentionEmailBody renders the plain-text body for a direct comment-mention
 // email. It names the actor, the task, and the board, includes the comment
-// itself (line breaks preserved, capped at 4000 runes), and links straight to
+// itself (line breaks preserved, capped defensively at 20,000 runes), and links straight to
 // the task. email.Sender renders the HTML part from this plain text.
 func MentionEmailBody(job EmailJob, appURL string) string {
 	var builder strings.Builder

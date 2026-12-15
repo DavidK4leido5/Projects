@@ -129,6 +129,10 @@ func (a *API) patchComment(w http.ResponseWriter, r *http.Request) {
 		Resolved: request.Resolved, AssigneeSet: request.AssigneeID.Set,
 		AssigneeID: request.AssigneeID.Value, Pinned: request.Pinned,
 	})
+	if errors.Is(err, store.ErrInvalidComment) {
+		writeError(w, http.StatusBadRequest, "invalid mention or comment")
+		return
+	}
 	if errors.Is(err, store.ErrForbidden) {
 		writeError(w, http.StatusForbidden, "only the author can edit text and only admins can resolve, assign, or pin")
 		return

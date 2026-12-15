@@ -392,7 +392,7 @@ func (s *Store) CreateThreadComment(ctx context.Context, input CreateCommentInpu
 			return "", ErrInvalidComment
 		}
 	}
-	mentionIDs, mentionStrings, err := resolveCommentMentions(ctx, tx, boardID, input.AuthorID, input.MentionIDs)
+	mentionIDs, mentionStrings, err := resolveCommentMentions(ctx, tx, boardID, input.AuthorID, input.MentionIDs, nil)
 	if err != nil {
 		return "", err
 	}
@@ -591,11 +591,12 @@ func (s *Store) UpdateThreadComment(ctx context.Context, id, actorID string, inp
 		`, id).Scan(&boardID, &oldMentions); err != nil {
 			return err
 		}
-		mentionIDs, mentionStrings, err := resolveCommentMentions(ctx, tx, boardID, actorID, input.MentionIDs)
+		previousMentions := splitMentionIDs(oldMentions)
+		mentionIDs, mentionStrings, err := resolveCommentMentions(ctx, tx, boardID, actorID, input.MentionIDs, previousMentions)
 		if err != nil {
 			return err
 		}
-		addedMentionIDs := newlyMentionedIDs(mentionStrings, splitMentionIDs(oldMentions))
+		addedMentionIDs := newlyMentionedIDs(mentionStrings, previousMentions)
 		if _, err := tx.Exec(ctx, `
 			update taskflow.comments
 			set body = $2, body_html = $3, plain_text = $2, mentions = $4::uuid[],
@@ -608,11 +609,22 @@ func (s *Store) UpdateThreadComment(ctx context.Context, id, actorID string, inp
 		// notified when they were first added and removals send nothing. A fresh
 		// batch ID keeps each edit's direct delivery independent.
 		if len(addedMentionIDs) > 0 {
+			for _, mentionID := range addedMentionIDs {
+				if _, err := tx.Exec(ctx, `
+					insert into taskflow.task_watchers (task_id, user_id) values ($1, $2)
+					on conflict do nothing
+				`, taskID, mentionID); err != nil {
+					return err
+				}
+			}
 			if err := s.deliverCommentMentions(ctx, tx, commentMentionDelivery{
 				TaskID: taskID, BoardID: boardID, ActorID: actorID,
 				PlainText: *input.PlainText, MentionIDs: addedMentionIDs,
 				BatchID: uuid.NewString(), EmailEnabled: input.NotificationEmailEnabled,
 			}); err != nil {
+				return err
+			}
+			if err := s.mergePendingCommentMentionPayload(ctx, tx, taskID, id, addedMentionIDs); err != nil {
 				return err
 			}
 		}

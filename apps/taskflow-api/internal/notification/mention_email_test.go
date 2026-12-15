@@ -144,7 +144,7 @@ func TestMentionEmailBodyFallbacksAndTrailingSlash(t *testing.T) {
 	}
 }
 
-func TestMentionEmailBodyCapsLongCommentsAndPreservesLineBreaks(t *testing.T) {
+func TestMentionEmailBodyPreservesFullLongComment(t *testing.T) {
 	comment := "First line\n" + strings.Repeat("x", 5000) + "\nLast line"
 	job := EmailJob{
 		ActorName:   "Maya",
@@ -162,19 +162,19 @@ func TestMentionEmailBodyCapsLongCommentsAndPreservesLineBreaks(t *testing.T) {
 	if !strings.HasPrefix(renderedComment, "First line\n") {
 		t.Fatalf("comment line breaks were not preserved: %q", renderedComment[:40])
 	}
-	if strings.Contains(renderedComment, "Last line") {
-		t.Fatal("comment should be capped before the last line")
+	if !strings.Contains(renderedComment, "Last line") {
+		t.Fatal("a comment within the API limit must not be truncated")
 	}
-	if !strings.HasSuffix(renderedComment, "...") {
-		t.Fatalf("capped comment should be ellipsized: %q", renderedComment[len(renderedComment)-20:])
+	if strings.HasSuffix(renderedComment, "...") {
+		t.Fatal("full comment must not be ellipsized")
 	}
-	if got := utf8.RuneCountInString(renderedComment); got != 4000 {
-		t.Fatalf("capped comment rune length = %d, want 4000", got)
+	if got := utf8.RuneCountInString(renderedComment); got != utf8.RuneCountInString(comment) {
+		t.Fatalf("comment rune length = %d, want %d", got, utf8.RuneCountInString(comment))
 	}
 }
 
 func TestMentionEmailBodyCapsByRunesNotBytes(t *testing.T) {
-	comment := strings.Repeat("é", 4500)
+	comment := strings.Repeat("\u00e9", 21000)
 	body := MentionEmailBody(EmailJob{
 		CommentText: comment,
 		BoardID:     "board-1",
@@ -185,11 +185,11 @@ func TestMentionEmailBodyCapsByRunesNotBytes(t *testing.T) {
 		t.Fatalf("mention body should have intro, comment, and link sections:\n%s", body)
 	}
 	renderedComment := parts[1]
-	if got := utf8.RuneCountInString(renderedComment); got != 4000 {
-		t.Fatalf("capped comment rune length = %d, want 4000", got)
+	if got := utf8.RuneCountInString(renderedComment); got != 20000 {
+		t.Fatalf("capped comment rune length = %d, want 20000", got)
 	}
-	if len(renderedComment) <= 4000 {
-		t.Fatalf("multibyte comment should exceed 4000 bytes when capped by runes: %d", len(renderedComment))
+	if len(renderedComment) <= 20000 {
+		t.Fatalf("multibyte comment should exceed 20000 bytes when capped by runes: %d", len(renderedComment))
 	}
 	if !utf8.ValidString(body) {
 		t.Fatal("capping must not split a multibyte rune")
