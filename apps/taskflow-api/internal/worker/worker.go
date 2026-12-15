@@ -109,6 +109,19 @@ func (w *Worker) handleEmailMessage(ctx context.Context, body []byte) error {
 		w.logger.Warn("discarding malformed email message", "error", err)
 		return nil
 	}
+	if probe.Kind == notification.KindCommentMention {
+		var job notification.EmailJob
+		if err := json.Unmarshal(body, &job); err != nil {
+			w.logger.Warn("discarding malformed mention email", "error", err)
+			return nil
+		}
+		if !validMentionEmail(job) {
+			w.logger.Warn("discarding incomplete mention email",
+				"batchId", job.BatchID, "taskId", job.TaskID, "boardId", job.BoardID)
+			return nil
+		}
+		return w.handleMentionEmail(ctx, job)
+	}
 	if probe.Kind == notification.KindNotificationBatch {
 		var job notification.EmailJob
 		if err := json.Unmarshal(body, &job); err != nil {
@@ -193,6 +206,18 @@ func validBatchEmail(job notification.EmailJob) bool {
 	return job.BatchID != "" && job.To != "" && (job.TaskID != "" || job.BoardID != "")
 }
 
+// validMentionEmail reports whether a comment.mention envelope carries every
+// field the direct mention email needs. Actor, board name, and subject are
+// optional because the copy falls back for each.
+func validMentionEmail(job notification.EmailJob) bool {
+	return strings.TrimSpace(job.BatchID) != "" &&
+		strings.TrimSpace(job.To) != "" &&
+		strings.TrimSpace(job.TaskID) != "" &&
+		strings.TrimSpace(job.BoardID) != "" &&
+		strings.TrimSpace(job.TaskTitle) != "" &&
+		strings.TrimSpace(job.CommentText) != ""
+}
+
 // handleBatchEmail sends one batched notification email. email_log is claimed
 // by (batch_id, to_email) so retries and duplicate queue messages are
 // idempotent.
@@ -216,6 +241,53 @@ func (w *Worker) handleBatchEmail(ctx context.Context, job notification.EmailJob
 		_ = w.store.MarkBatchEmail(ctx, job.BatchID, job.To, "failed", "", sendErr.Error())
 		if email.IsPermanent(sendErr) {
 			w.logger.Warn("permanent batched email failure", "batchId", job.BatchID, "taskId", job.TaskID, "error", sendErr)
+			return nil
+		}
+		return sendErr
+	}
+	return w.store.MarkBatchEmail(ctx, job.BatchID, job.To, "sent", providerID, "")
+}
+
+// mentionEmailSubject returns the subject queued with the mention job, or
+// derives it when the enqueuer left it blank, so a valid job never sends a
+// subjectless email.
+func mentionEmailSubject(job notification.EmailJob) string {
+	if strings.TrimSpace(job.Subject) != "" {
+		return job.Subject
+	}
+	return notification.MentionSubject(job.ActorName, job.TaskTitle)
+}
+
+// mentionEmailMessage builds the provider message for a direct mention email.
+// The idempotency key mirrors the email_log claim key (batch_id, to_email).
+func mentionEmailMessage(job notification.EmailJob, subject, appURL string) email.Message {
+	return email.Message{
+		To:             job.To,
+		Subject:        subject,
+		Task:           job.TaskTitle,
+		Body:           notification.MentionEmailBody(job, appURL),
+		IdempotencyKey: job.BatchID + ":" + job.To,
+	}
+}
+
+// handleMentionEmail sends one immediate direct comment-mention email. It
+// reuses the batch email log claim so retries and duplicate queue messages are
+// idempotent, but renders dedicated mention copy instead of the digest body.
+func (w *Worker) handleMentionEmail(ctx context.Context, job notification.EmailJob) error {
+	subject := mentionEmailSubject(job)
+	status, alreadySent, err := w.store.ClaimBatchEmail(ctx, job.BatchID, job.TaskID, job.To, subject)
+	if err != nil {
+		return err
+	}
+	if alreadySent || status == "sent" {
+		return nil
+	}
+
+	providerID, sendErr := w.mailer.Send(ctx, mentionEmailMessage(job, subject, w.config.AppURL))
+	if sendErr != nil {
+		_ = w.store.MarkBatchEmail(ctx, job.BatchID, job.To, "failed", "", sendErr.Error())
+		if email.IsPermanent(sendErr) {
+			w.logger.Warn("permanent mention email failure", "batchId", job.BatchID, "taskId", job.TaskID, "error", sendErr)
 			return nil
 		}
 		return sendErr

@@ -24,6 +24,20 @@ type Directory struct {
 	WatcherIDs  []string
 }
 
+// PayloadMentionsHandled marks a comment event whose mentioned users already
+// received a direct in-app notification (and direct email when enabled) at
+// write time. The batch must leave those users out of that event. Events
+// written before direct mention delivery do not carry this key and keep the
+// old batched mention behavior.
+const PayloadMentionsHandled = "mentionsHandled"
+
+// MentionsHandled reports whether a comment event's mentions were already
+// delivered directly by the writer.
+func MentionsHandled(payload map[string]any) bool {
+	handled, _ := payload[PayloadMentionsHandled].(bool)
+	return handled
+}
+
 // Recipient is one resolved notification recipient plus the events that are
 // relevant to them. The actor's own events are already excluded.
 type Recipient struct {
@@ -57,7 +71,9 @@ type candidate struct {
 //
 //   - assignees get updates, assignments, labels, checklist, attachments, and comments
 //   - watchers get new comments only
-//   - mentioned users get comment mentions
+//   - mentioned users get comment mentions, except when the comment event already
+//     delivered those mentions directly (payload mentionsHandled); those users are
+//     left out of that event for every branch, while other batch events still apply
 //   - the parent comment author gets replies
 //   - board PROJECT_MANAGER members get updates, assignments, labels, checklist,
 //     and attachments, never comments
@@ -80,8 +96,22 @@ func ResolveRecipients(events []Event, directory Directory) []Recipient {
 	for _, event := range events {
 		candidates := make([]candidate, 0, 8)
 		index := make(map[string]int, 8)
+		// Mentioned users on a directly handled comment already have their
+		// notification. They must not enter the batch through the assignee,
+		// watcher, mention, or parent-author branches for that event. Other
+		// events in the batch still reach them normally.
+		handledMentions := event.Type == EventCommentAdded && MentionsHandled(event.Payload)
+		directMentionIDs := make(map[string]bool, 4)
+		if handledMentions {
+			for _, userID := range MentionIDs(event.Payload) {
+				directMentionIDs[userID] = true
+			}
+		}
 		add := func(userID string, requireBoard, newAssignee, mentioned, parentAuthor bool) {
 			if userID == "" || userID == event.ActorID {
+				return
+			}
+			if directMentionIDs[userID] {
 				return
 			}
 			if assigned, ok := assignments[userID]; ok && !assigned {
@@ -132,15 +162,17 @@ func ResolveRecipients(events []Event, directory Directory) []Recipient {
 			for _, userID := range directory.WatcherIDs {
 				add(userID, true, false, false, false)
 			}
-			for _, userID := range MentionIDs(event.Payload) {
-				// A mention is written only for a board member or an active
-				// workspace admin. Revalidate that same rule at flush time so a
-				// removed member who was mentioned earlier fails closed.
-				person, ok := people[userID]
-				if !ok || (!person.BoardMember && person.Role != permissions.RoleAdmin) {
-					continue
+			if !handledMentions {
+				for _, userID := range MentionIDs(event.Payload) {
+					// A mention is written only for a board member or an active
+					// workspace admin. Revalidate that same rule at flush time so a
+					// removed member who was mentioned earlier fails closed.
+					person, ok := people[userID]
+					if !ok || (!person.BoardMember && person.Role != permissions.RoleAdmin) {
+						continue
+					}
+					add(userID, false, false, true, false)
 				}
-				add(userID, false, false, true, false)
 			}
 			if event.ParentAuthorID != "" {
 				if person, ok := people[event.ParentAuthorID]; ok && person.BoardMember {

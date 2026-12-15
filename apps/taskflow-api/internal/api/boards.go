@@ -807,7 +807,6 @@ type createCommentRequest struct {
 	PlainText   string                     `json:"plainText"`
 	ParentID    *string                    `json:"parentId"`
 	AssigneeID  *string                    `json:"assigneeId"`
-	MentionIDs  []string                   `json:"mentionIds"`
 	Attachments []commentAttachmentRequest `json:"attachments"`
 	Kind        string                     `json:"kind"`
 	Title       string                     `json:"title"`
@@ -856,6 +855,9 @@ func (a *API) createComment(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "comment HTML is too long")
 		return
 	}
+	// Mentions are derived from the sanitized HTML, never from the request's
+	// mentionIds list.
+	mentionIDs := mentionIDsFromCommentHTML(bodyHTML)
 
 	attachments := make([]store.CommentAttachmentInput, 0, len(request.Attachments))
 	for _, item := range request.Attachments {
@@ -874,7 +876,8 @@ func (a *API) createComment(w http.ResponseWriter, r *http.Request) {
 		TaskID: taskID, AuthorID: user.ID, AuthorEmail: user.Email,
 		Kind: kind, Title: title, BodyHTML: bodyHTML, PlainText: plainText,
 		ParentID: request.ParentID, AssigneeID: request.AssigneeID,
-		MentionIDs: request.MentionIDs, Attachments: attachments,
+		MentionIDs: mentionIDs, NotificationEmailEnabled: a.config.NotificationEmailEnabled,
+		Attachments: attachments,
 	})
 	if errors.Is(err, store.ErrInvalidParent) {
 		writeError(w, http.StatusBadRequest, "replies must be one level deep")

@@ -29,6 +29,11 @@ const (
 // notification email.
 const KindNotificationBatch = "notification.batch"
 
+// KindCommentMention is the email queue envelope kind for an immediate direct
+// comment-mention email. It is sent directly to the mentioned user instead of
+// waiting for a notification batch.
+const KindCommentMention = "comment.mention"
+
 // Payload keys shared by the API writers and the flush consumers.
 const (
 	payloadChanges    = "changes"
@@ -67,18 +72,23 @@ type Change struct {
 	To   string `json:"to,omitempty"`
 }
 
-// EmailJob is the PGMQ email_queue envelope for a batched notification email.
+// EmailJob is the PGMQ email_queue envelope for a batched notification email
+// or a direct comment-mention email (KindCommentMention). The mention-only
+// fields are omitted from batch envelopes.
 type EmailJob struct {
-	Kind       string   `json:"kind"`
-	BatchID    string   `json:"batchId"`
-	UserID     string   `json:"userId"`
-	To         string   `json:"to"`
-	Subject    string   `json:"subject"`
-	TaskID     string   `json:"taskId"`
-	BoardID    string   `json:"boardId"`
-	TaskTitle  string   `json:"taskTitle"`
-	Lines      []string `json:"lines"`
-	EventCount int      `json:"eventCount"`
+	Kind        string   `json:"kind"`
+	BatchID     string   `json:"batchId"`
+	UserID      string   `json:"userId"`
+	To          string   `json:"to"`
+	Subject     string   `json:"subject"`
+	TaskID      string   `json:"taskId"`
+	BoardID     string   `json:"boardId"`
+	TaskTitle   string   `json:"taskTitle"`
+	Lines       []string `json:"lines"`
+	EventCount  int      `json:"eventCount"`
+	ActorName   string   `json:"actorName,omitempty"`
+	BoardName   string   `json:"boardName,omitempty"`
+	CommentText string   `json:"commentText,omitempty"`
 }
 
 // UpdatePayload wraps the structured UpdateTask changes in one task.updated

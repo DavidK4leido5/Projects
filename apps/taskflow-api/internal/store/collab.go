@@ -32,26 +32,29 @@ type CommentAttachmentInput struct {
 }
 
 type CreateCommentInput struct {
-	TaskID      string
-	AuthorID    string
-	AuthorEmail string
-	Kind        string
-	Title       string
-	BodyHTML    string
-	PlainText   string
-	ParentID    *string
-	AssigneeID  *string
-	MentionIDs  []string
-	Attachments []CommentAttachmentInput
+	TaskID                   string
+	AuthorID                 string
+	AuthorEmail              string
+	Kind                     string
+	Title                    string
+	BodyHTML                 string
+	PlainText                string
+	ParentID                 *string
+	AssigneeID               *string
+	MentionIDs               []string
+	NotificationEmailEnabled bool
+	Attachments              []CommentAttachmentInput
 }
 
 type UpdateCommentInput struct {
-	BodyHTML    *string
-	PlainText   *string
-	Resolved    *bool
-	AssigneeSet bool
-	AssigneeID  *string
-	Pinned      *bool
+	BodyHTML                 *string
+	PlainText                *string
+	MentionIDs               []string
+	NotificationEmailEnabled bool
+	Resolved                 *bool
+	AssigneeSet              bool
+	AssigneeID               *string
+	Pinned                   *bool
 }
 
 func (s *Store) TaskReadAt(ctx context.Context, userID, taskID string) (*time.Time, error) {
@@ -389,20 +392,9 @@ func (s *Store) CreateThreadComment(ctx context.Context, input CreateCommentInpu
 			return "", ErrInvalidComment
 		}
 	}
-	mentionIDs := make([]uuid.UUID, 0, len(input.MentionIDs))
-	for _, raw := range input.MentionIDs {
-		id, err := uuid.Parse(raw)
-		if err != nil {
-			return "", ErrInvalidComment
-		}
-		ok, err := boardUserExists(ctx, tx, boardID, raw)
-		if err != nil {
-			return "", err
-		}
-		if !ok {
-			return "", ErrInvalidComment
-		}
-		mentionIDs = append(mentionIDs, id)
+	mentionIDs, mentionStrings, err := resolveCommentMentions(ctx, tx, boardID, input.AuthorID, input.MentionIDs)
+	if err != nil {
+		return "", err
 	}
 
 	for i := range input.Attachments {
@@ -446,7 +438,7 @@ func (s *Store) CreateThreadComment(ctx context.Context, input CreateCommentInpu
 		}
 	}
 
-	watcherIDs := append([]string{input.AuthorID}, input.MentionIDs...)
+	watcherIDs := append([]string{input.AuthorID}, mentionStrings...)
 	if input.AssigneeID != nil {
 		watcherIDs = append(watcherIDs, *input.AssigneeID)
 	}
@@ -459,17 +451,30 @@ func (s *Store) CreateThreadComment(ctx context.Context, input CreateCommentInpu
 		}
 	}
 
-	mentionStrings := make([]string, 0, len(mentionIDs))
-	for _, mentionID := range mentionIDs {
-		mentionStrings = append(mentionStrings, mentionID.String())
-	}
 	parentID := ""
 	if input.ParentID != nil {
 		parentID = *input.ParentID
 	}
+	// The comment event still exists for watchers, assignees, and the parent
+	// author. mentionsHandled tells the batch flush that the mentioned users
+	// already received their direct notification, so it must leave them out of
+	// this event.
+	payload := notification.CommentPayload(commentID, notification.Excerpt(input.PlainText, 140), mentionStrings, parentID)
+	if len(mentionStrings) > 0 {
+		payload[notification.PayloadMentionsHandled] = true
+	}
 	if err := s.addNotificationEvent(ctx, tx, boardID, input.TaskID, input.AuthorID,
-		notification.EventCommentAdded,
-		notification.CommentPayload(commentID, notification.Excerpt(input.PlainText, 140), mentionStrings, parentID)); err != nil {
+		notification.EventCommentAdded, payload); err != nil {
+		return "", err
+	}
+
+	// The new comment's ID doubles as the direct-delivery batch ID, so a replay
+	// of this write is idempotent.
+	if err := s.deliverCommentMentions(ctx, tx, commentMentionDelivery{
+		TaskID: input.TaskID, BoardID: boardID, ActorID: input.AuthorID,
+		PlainText: input.PlainText, MentionIDs: mentionStrings, BatchID: commentID,
+		EmailEnabled: input.NotificationEmailEnabled,
+	}); err != nil {
 		return "", err
 	}
 
@@ -566,7 +571,6 @@ func (s *Store) UpdateThreadComment(ctx context.Context, id, actorID string, inp
 		select task_id::text from taskflow.comments
 		where id = $1 and deleted_at is null for update
 	`, id).Scan(&taskID)
-	_ = taskID
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
@@ -578,12 +582,39 @@ func (s *Store) UpdateThreadComment(ctx context.Context, id, actorID string, inp
 		if input.BodyHTML == nil || input.PlainText == nil {
 			return ErrInvalidComment
 		}
+		var boardID, oldMentions string
+		if err := tx.QueryRow(ctx, `
+			select t.board_id::text, coalesce(array_to_string(c.mentions, ','), '')
+			from taskflow.comments c
+			join taskflow.tasks t on t.id = c.task_id
+			where c.id = $1
+		`, id).Scan(&boardID, &oldMentions); err != nil {
+			return err
+		}
+		mentionIDs, mentionStrings, err := resolveCommentMentions(ctx, tx, boardID, actorID, input.MentionIDs)
+		if err != nil {
+			return err
+		}
+		addedMentionIDs := newlyMentionedIDs(mentionStrings, splitMentionIDs(oldMentions))
 		if _, err := tx.Exec(ctx, `
 			update taskflow.comments
-			set body = $2, body_html = $3, plain_text = $2, edited_at = now(), updated_at = now()
+			set body = $2, body_html = $3, plain_text = $2, mentions = $4::uuid[],
+				edited_at = now(), updated_at = now()
 			where id = $1
-		`, id, *input.PlainText, *input.BodyHTML); err != nil {
+		`, id, *input.PlainText, *input.BodyHTML, mentionIDs); err != nil {
 			return err
+		}
+		// Only mentions added by this edit are notified. Existing mentions were
+		// notified when they were first added and removals send nothing. A fresh
+		// batch ID keeps each edit's direct delivery independent.
+		if len(addedMentionIDs) > 0 {
+			if err := s.deliverCommentMentions(ctx, tx, commentMentionDelivery{
+				TaskID: taskID, BoardID: boardID, ActorID: actorID,
+				PlainText: *input.PlainText, MentionIDs: addedMentionIDs,
+				BatchID: uuid.NewString(), EmailEnabled: input.NotificationEmailEnabled,
+			}); err != nil {
+				return err
+			}
 		}
 	}
 
