@@ -20,7 +20,7 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { PriorityBadge } from "@/components/shared/priority-badge";
 import { AssigneePicker } from "@/components/task/assignee-picker";
-import { formatFullDate } from "@/lib/task-utils";
+import { formatDateOnly, formatFullDate, parseDateOnly } from "@/lib/task-utils";
 import { priorityStyles, tintStyles } from "@/lib/tone-styles";
 import { cn } from "@/lib/utils";
 import { PRIORITIES, type Member, type Priority, type Task, type TaskLabel } from "@/types/task";
@@ -150,7 +150,7 @@ function DueDateField({
   disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const selected = dueDate ? new Date(dueDate) : undefined;
+  const selected = dueDate ? parseDateOnly(dueDate) : undefined;
 
   if (disabled) {
     return (
@@ -187,15 +187,7 @@ function DueDateField({
             autoFocus
             onSelect={(date) => {
               if (!date) return;
-              const atNoon = new Date(
-                date.getFullYear(),
-                date.getMonth(),
-                date.getDate(),
-                12,
-                0,
-                0,
-              );
-              onDueDateChange(atNoon.toISOString());
+              onDueDateChange(formatDateOnly(date));
               setOpen(false);
             }}
           />

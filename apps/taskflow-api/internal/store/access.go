@@ -509,7 +509,7 @@ func (s *Store) ListBoardsForUser(ctx context.Context, userID string) ([]model.B
 func (s *Store) ListTasksForUser(ctx context.Context, userID string) ([]model.Task, error) {
 	rows, err := s.pool.Query(ctx, `
 		select t.id::text, t.board_id::text, t.title, t.subtitle, t.description, t.status, t.priority,
-			t.due_at, t.notify_email, t.task_type, t.pull_request_url,
+			to_char(t.due_at, 'YYYY-MM-DD') as due_at, t.notify_email, t.task_type, t.pull_request_url,
 			t.created_by::text, t.created_by_email,
 			t.created_at, t.updated_at, t.completed_at
 		from taskflow.tasks t

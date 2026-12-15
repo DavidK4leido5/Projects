@@ -46,6 +46,7 @@ func (w *Worker) Run(ctx context.Context) {
 	go w.loop(ctx, "notification_queue", w.handleNotificationMessage)
 	go w.loop(ctx, "email_queue", w.handleEmailMessage)
 	go w.notificationBatchLoop(ctx)
+	go w.dailyDigestLoop(ctx)
 }
 
 type queueHandler func(context.Context, []byte) error

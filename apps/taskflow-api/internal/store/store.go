@@ -17,7 +17,7 @@ import (
 
 const taskColumns = `
 	id::text, board_id::text, title, subtitle, description, status, priority,
-	due_at, notify_email, task_type, pull_request_url,
+	to_char(due_at, 'YYYY-MM-DD') as due_at, notify_email, task_type, pull_request_url,
 	created_by::text, created_by_email,
 	created_at, updated_at, completed_at
 `
@@ -72,7 +72,7 @@ func (s *Store) CreateTask(ctx context.Context, task model.Task) (model.Task, er
 		insert into taskflow.tasks
 			(board_id, title, subtitle, description, status, priority, due_at, notify_email,
 			 task_type, pull_request_url, created_by, created_by_email)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+		values ($1, $2, $3, $4, $5, $6, $7::text::date, $8, $9, $10, $11, $12)
 		returning `+taskColumns,
 		task.BoardID, task.Title, task.Subtitle, task.Description, task.Status, task.Priority,
 		task.DueAt, task.NotifyEmail, taskType, task.PullRequestURL,
@@ -198,14 +198,16 @@ func (s *Store) UpdateTask(ctx context.Context, id, actorID, actorEmail string, 
 	if patch.ClearDue {
 		existing.DueAt = nil
 	} else if patch.DueAt != nil {
-		if *patch.DueAt == "" {
+		trimmed := strings.TrimSpace(*patch.DueAt)
+		if trimmed == "" {
 			existing.DueAt = nil
 		} else {
-			parsed, parseErr := time.Parse(time.RFC3339, *patch.DueAt)
+			parsed, parseErr := time.Parse("2006-01-02", trimmed)
 			if parseErr != nil {
 				return model.Task{}, ErrInvalidDueDate
 			}
-			existing.DueAt = &parsed
+			normalized := parsed.Format("2006-01-02")
+			existing.DueAt = &normalized
 		}
 	}
 	if patch.ClearNotify {
@@ -230,8 +232,7 @@ func (s *Store) UpdateTask(ctx context.Context, id, actorID, actorEmail string, 
 	row = tx.QueryRow(ctx, `
 		update taskflow.tasks
 		set board_id = $2, title = $3, subtitle = $4, description = $5, status = $6, priority = $7,
-			due_at = $8,
-			reminder_sent_at = case when $8::timestamptz is distinct from due_at then null else reminder_sent_at end,
+			due_at = $8::text::date,
 			notify_email = $9, completed_at = $10,
 			task_type = $11, pull_request_url = $12, updated_at = now()
 		where id = $1 and deleted_at is null
@@ -340,7 +341,7 @@ func scanChecklistItem(row rowScanner) (model.ChecklistItem, error) {
 
 var (
 	ErrNotFound                = errors.New("task not found")
-	ErrInvalidDueDate          = errors.New("dueAt must be an RFC3339 timestamp")
+	ErrInvalidDueDate          = errors.New("dueAt must be a YYYY-MM-DD date")
 	ErrNotDeveloperTask        = errors.New("task is not a developer task")
 	ErrCommitSHARequired       = errors.New("commitSha is required to complete a developer checklist item")
 	ErrIncompleteDeveloperTask = errors.New("developer task checklist items need a commitSha before in_review or done")

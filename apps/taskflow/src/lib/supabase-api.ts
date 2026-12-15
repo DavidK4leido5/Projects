@@ -45,7 +45,8 @@ function dbTask(row: Row): ApiTask {
     priority: asString(row.priority, "medium") as ApiTask["priority"],
     taskType: asString(row.task_type, "generic") as TaskType,
     pullRequestUrl: row.pull_request_url ? asString(row.pull_request_url) : null,
-    dueAt: row.due_at ? asString(row.due_at) : null,
+    // Date-only column: keep YYYY-MM-DD even if an older row stored a timestamp.
+    dueAt: row.due_at ? asString(row.due_at).slice(0, 10) : null,
     createdAt: asString(row.created_at),
     updatedAt: asString(row.updated_at),
     checklist,

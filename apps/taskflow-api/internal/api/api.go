@@ -481,12 +481,12 @@ func (a *API) patchTask(w http.ResponseWriter, r *http.Request) {
 		if request.DueAt.Value == nil || strings.TrimSpace(*request.DueAt.Value) == "" {
 			patch.ClearDue = true
 		} else {
-			value := strings.TrimSpace(*request.DueAt.Value)
-			if _, err := time.Parse(time.RFC3339, value); err != nil {
-				writeError(w, http.StatusBadRequest, "dueAt must be an RFC3339 timestamp")
+			value, err := parseDueAt(request.DueAt.Value)
+			if err != nil {
+				writeError(w, http.StatusBadRequest, err.Error())
 				return
 			}
-			patch.DueAt = &value
+			patch.DueAt = value
 		}
 	}
 	if request.BoardID != nil {
@@ -615,15 +615,20 @@ func (a *API) deleteTask(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func parseDueAt(value *string) (*time.Time, error) {
+func parseDueAt(value *string) (*string, error) {
 	if value == nil || strings.TrimSpace(*value) == "" {
 		return nil, nil
 	}
-	parsed, err := time.Parse(time.RFC3339, strings.TrimSpace(*value))
-	if err != nil {
-		return nil, errors.New("dueAt must be an RFC3339 timestamp")
+	trimmed := strings.TrimSpace(*value)
+	if parsed, err := time.Parse("2006-01-02", trimmed); err == nil {
+		date := parsed.Format("2006-01-02")
+		return &date, nil
 	}
-	return &parsed, nil
+	if parsed, err := time.Parse(time.RFC3339, trimmed); err == nil {
+		date := parsed.UTC().Format("2006-01-02")
+		return &date, nil
+	}
+	return nil, errors.New("dueAt must be a YYYY-MM-DD date")
 }
 
 func parseEmail(value *string) (*string, error) {

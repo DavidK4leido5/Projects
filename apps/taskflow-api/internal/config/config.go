@@ -2,10 +2,12 @@ package config
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
 	"time"
+	_ "time/tzdata"
 )
 
 type Config struct {
@@ -33,6 +35,10 @@ type Config struct {
 	NotificationBatchMaxEvents int
 	NotificationBatchMaxAge    time.Duration
 	NotificationEmailEnabled   bool
+
+	AppTimezone        string
+	DailyDigestEnabled bool
+	DailyDigestHour    int
 
 	DescriptionSweepInterval time.Duration
 	DescriptionSweepGrace    time.Duration
@@ -70,6 +76,9 @@ func Load() (Config, error) {
 		NotificationBatchMaxEvents: integer(getenv("NOTIFICATION_BATCH_MAX_EVENTS", "25"), 25),
 		NotificationBatchMaxAge:    durationOr(getenv("NOTIFICATION_BATCH_MAX_AGE", "5m"), 5*time.Minute),
 		NotificationEmailEnabled:   getenv("NOTIFICATION_EMAIL_ENABLED", "true") == "true",
+		AppTimezone:                getenv("APP_TIMEZONE", "Asia/Manila"),
+		DailyDigestEnabled:         getenv("DAILY_DIGEST_ENABLED", "true") == "true",
+		DailyDigestHour:            integer(getenv("DAILY_DIGEST_HOUR", "8"), 8),
 		DescriptionSweepInterval:   durationOr(getenv("DESCRIPTION_SWEEP_INTERVAL", "1h"), time.Hour),
 		DescriptionSweepGrace:      durationOr(getenv("DESCRIPTION_SWEEP_GRACE", "24h"), 24*time.Hour),
 	}
@@ -89,7 +98,27 @@ func Load() (Config, error) {
 	if cfg.NotificationBatchMaxEvents < 1 {
 		cfg.NotificationBatchMaxEvents = 25
 	}
+	if cfg.DailyDigestHour < 0 || cfg.DailyDigestHour > 23 {
+		return Config{}, errors.New("DAILY_DIGEST_HOUR must be between 0 and 23")
+	}
+	if _, err := time.LoadLocation(cfg.AppTimezone); err != nil {
+		return Config{}, fmt.Errorf("APP_TIMEZONE is invalid: %w", err)
+	}
 	return cfg, nil
+}
+
+// Location resolves APP_TIMEZONE to a time zone for local digest dates and
+// hours. Load validates the configured value, so the fallback only matters for
+// Config values built directly in tests.
+func (c Config) Location() *time.Location {
+	name := strings.TrimSpace(c.AppTimezone)
+	if name == "" {
+		name = "Asia/Manila"
+	}
+	if loc, err := time.LoadLocation(name); err == nil {
+		return loc
+	}
+	return time.UTC
 }
 
 func getenv(key, fallback string) string {

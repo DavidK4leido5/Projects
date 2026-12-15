@@ -1,4 +1,4 @@
-# Taskflow
+﻿# Taskflow
 
 Event-driven task management showcase inside the Projects monorepo.
 
@@ -68,6 +68,9 @@ NOTIFICATION_FLUSH_INTERVAL      flush loop tick (5s)
 NOTIFICATION_BATCH_MAX_EVENTS    event cap per batch (25)
 NOTIFICATION_BATCH_MAX_AGE       maximum batch age (5m)
 NOTIFICATION_EMAIL_ENABLED       send batch email in addition to inbox rows (true)
+APP_TIMEZONE                     local timezone for due dates and the daily digest (Asia/Manila)
+DAILY_DIGEST_ENABLED             send one combined daily digest per active user (true)
+DAILY_DIGEST_HOUR                local hour for the daily digest, 0-23 (8)
 ```
 
 The API validates Supabase Auth access tokens through the project JWKS derived
@@ -207,6 +210,9 @@ NOTIFICATION_FLUSH_INTERVAL      flush loop tick (5s)
 NOTIFICATION_BATCH_MAX_EVENTS    event cap per batch (25)
 NOTIFICATION_BATCH_MAX_AGE       maximum batch age (5m)
 NOTIFICATION_EMAIL_ENABLED       send batch email in addition to inbox rows (true)
+APP_TIMEZONE                     local timezone for due dates and the daily digest (Asia/Manila)
+DAILY_DIGEST_ENABLED             send one combined daily digest per active user (true)
+DAILY_DIGEST_HOUR                local hour for the daily digest, 0-23 (8)
 ```
 
 ## Free deployment
@@ -253,3 +259,4 @@ pnpm --filter @repo/taskflow build
 pnpm lint
 pnpm typecheck
 ```
+

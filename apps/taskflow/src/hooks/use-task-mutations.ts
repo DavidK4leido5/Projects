@@ -49,6 +49,7 @@ export interface TaskUpdateInput {
   priority?: Priority;
   taskType?: TaskType;
   pullRequestUrl?: string | null;
+  /** Date-only YYYY-MM-DD, or null to clear. */
   dueAt?: string | null;
 }
 
@@ -61,6 +62,7 @@ export interface CreateTaskDetailsInput {
   priority: Priority;
   taskType: TaskType;
   pullRequestUrl?: string;
+  /** Date-only YYYY-MM-DD, or null to clear. */
   dueAt?: string | null;
   labelIds?: string[];
   assigneeIds?: string[];

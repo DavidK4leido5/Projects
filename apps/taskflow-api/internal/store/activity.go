@@ -48,18 +48,22 @@ func (s *Store) addActivity(
 	return err
 }
 
-func sameTime(a, b *time.Time) bool {
+func sameDueDate(a, b *string) bool {
 	if a == nil || b == nil {
 		return a == nil && b == nil
 	}
-	return a.Equal(*b)
+	return *a == *b
 }
 
-func formatDue(at *time.Time) string {
-	if at == nil {
+func formatDue(at *string) string {
+	if at == nil || *at == "" {
 		return ""
 	}
-	return at.UTC().Format("Jan 2, 2006")
+	parsed, err := time.Parse("2006-01-02", *at)
+	if err != nil {
+		return *at
+	}
+	return parsed.Format("Jan 2, 2006")
 }
 
 type taskSnapshot struct {
@@ -68,7 +72,7 @@ type taskSnapshot struct {
 	Description string
 	Status      string
 	Priority    string
-	DueAt       *time.Time
+	DueAt       *string
 }
 
 func diffTaskActivity(before, after taskSnapshot) []activityLine {
@@ -95,7 +99,7 @@ func diffTaskActivity(before, after taskSnapshot) []activityLine {
 			Payload: map[string]any{"from": before.Title, "to": after.Title},
 		})
 	}
-	if !sameTime(before.DueAt, after.DueAt) {
+	if !sameDueDate(before.DueAt, after.DueAt) {
 		text := "removed the due date"
 		payload := map[string]any{"from": formatDue(before.DueAt), "to": ""}
 		if after.DueAt != nil {

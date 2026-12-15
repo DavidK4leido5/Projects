@@ -124,7 +124,7 @@ export function NewTaskForm({
         taskType: values.taskType,
         pullRequestUrl:
           values.taskType === "developer" ? values.pullRequestUrl.trim() || undefined : undefined,
-        dueDate: values.dueDate ? new Date(`${values.dueDate}T12:00:00`).toISOString() : undefined,
+        dueDate: values.dueDate || undefined,
         assigneeIds: values.assigneeIds,
         labelIds: values.labelIds,
         checklist: values.checklist

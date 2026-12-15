@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+﻿import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NotificationRow } from "@/types/notification";
 
 /**
@@ -160,6 +160,49 @@ describe("mapNotification", () => {
 
     expect(notificationHref(item)).toBeNull();
   });
+
+  it("links a boardless daily digest through its payload href", () => {
+    const item = mapNotification(
+      row({
+        board_id: null,
+        task_id: null,
+        event_id: null,
+        batch_id: null,
+        kind: "daily.digest",
+        kinds: ["update", "digest"],
+        title: "Your daily digest",
+        body: "3 tasks due soon",
+        payload: { href: "/my-tasks", lines: ["3 tasks due soon"] },
+      }),
+    );
+    const available = {
+      taskIds: new Set<string>(),
+      boardIds: new Set<string>(),
+    };
+
+    expect(item.boardId).toBeUndefined();
+    expect(item.href).toBe("/my-tasks");
+    expect(notificationHref(item)).toBe("/my-tasks");
+    expect(notificationHref(item, available)).toBe("/my-tasks");
+  });
+
+  it("keeps an unsafe boardless payload href rejected", () => {
+    const item = mapNotification(
+      row({
+        board_id: null,
+        task_id: null,
+        payload: { href: "https://evil.test/my-tasks" },
+      }),
+    );
+
+    expect(item.href).toBeUndefined();
+    expect(
+      notificationHref(item, {
+        taskIds: new Set<string>(),
+        boardIds: new Set<string>(),
+      }),
+    ).toBeNull();
+  });
 });
 
 describe("fetchNotificationsPage", () => {
@@ -174,4 +217,14 @@ describe("fetchNotificationsPage", () => {
     expect(db.calls).toContainEqual({ method: "contains", args: ["kinds", ["assigned"]] });
     expect(db.calls).toContainEqual({ method: "range", args: [0, NOTIFICATION_PAGE_SIZE - 1] });
   });
+
+  it("includes digest rows that carry the update kind in the updates filter", async () => {
+    await fetchNotificationsPage("user-1", "updates", 0);
+
+    expect(db.calls).toContainEqual({
+      method: "overlaps",
+      args: ["kinds", ["update", "checklist", "attachment"]],
+    });
+  });
 });
+

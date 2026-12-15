@@ -17,7 +17,7 @@ type Task struct {
 	Priority          string          `json:"priority"`
 	TaskType          string          `json:"taskType"`
 	PullRequestURL    *string         `json:"pullRequestUrl"`
-	DueAt             *time.Time      `json:"dueAt"`
+	DueAt             *string         `json:"dueAt"`
 	NotifyEmail       *string         `json:"notifyEmail"`
 	CreatedBy         string          `json:"createdBy"`
 	CreatedByEmail    string          `json:"createdByEmail"`

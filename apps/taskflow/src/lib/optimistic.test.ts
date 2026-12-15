@@ -367,7 +367,7 @@ describe("task reducers", () => {
     const updated = applyTaskUpdate(workspace, "task-1", {
       title: "Changed",
       subtitle: "",
-      dueAt: "2026-03-04T12:00:00.000Z",
+      dueAt: "2026-03-04",
       pullRequestUrl: "https://example.com/pr",
       status: "in_review",
       priority: "urgent",
@@ -524,7 +524,7 @@ describe("server mapping", () => {
             commitSha: null,
           },
         ],
-        dueAt: "2026-02-03T00:00:00.000Z",
+        dueAt: "2026-02-03",
       }),
       workspace,
     );

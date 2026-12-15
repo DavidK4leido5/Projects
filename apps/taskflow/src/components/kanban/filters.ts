@@ -1,4 +1,4 @@
-import { daysUntil, isDueToday, isOverdue } from "@/lib/task-utils";
+import { daysUntil, isDueToday, isOverdue, parseDateOnly } from "@/lib/task-utils";
 import type { Priority, Task, TaskStatus } from "@/types/task";
 import { TASK_STATUSES } from "@/types/task";
 import type { BoardFilters, DueFilter, GroupKey, SortKey } from "./types";
@@ -80,14 +80,20 @@ export function sortTasks(tasks: Task[], sort: SortKey): Task[] {
       return a.title.localeCompare(b.title);
     }
     if (sort === "due") {
-      const aTime = a.dueDate ? new Date(a.dueDate).getTime() : Number.POSITIVE_INFINITY;
-      const bTime = b.dueDate ? new Date(b.dueDate).getTime() : Number.POSITIVE_INFINITY;
+      const aTime = dueSortValue(a.dueDate);
+      const bTime = dueSortValue(b.dueDate);
       if (aTime !== bTime) return aTime - bTime;
       return a.title.localeCompare(b.title);
     }
     if (sort === "title") return a.title.localeCompare(b.title);
     return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
   });
+}
+
+function dueSortValue(dueDate?: string): number {
+  if (!dueDate) return Number.POSITIVE_INFINITY;
+  const time = parseDateOnly(dueDate).getTime();
+  return Number.isNaN(time) ? Number.POSITIVE_INFINITY : time;
 }
 
 export interface TaskGroup {

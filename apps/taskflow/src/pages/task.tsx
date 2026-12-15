@@ -231,7 +231,7 @@ function TaskDetail({
         status: task.status,
         priority: task.priority,
         taskType: task.taskType,
-        dueAt: task.dueDate ? task.dueDate + "T12:00:00.000Z" : null,
+        dueAt: task.dueDate ?? null,
       },
       { onSuccess: () => toast.success("Task duplicated") },
     );

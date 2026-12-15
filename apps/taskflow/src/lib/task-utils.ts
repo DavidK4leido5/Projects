@@ -13,21 +13,40 @@ export function getChecklistCount(task: Task): { completed: number; total: numbe
   };
 }
 
+const DATE_ONLY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/**
+ * Parse a due date as a local calendar date. Date-only strings (YYYY-MM-DD) are
+ * built at local midnight so they never shift a day across timezones; full
+ * timestamps (for example createdAt) still parse as instants.
+ */
+export function parseDateOnly(value: string): Date {
+  const match = DATE_ONLY_PATTERN.exec(value.trim());
+  if (match) {
+    return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  }
+  return new Date(value);
+}
+
+/** Format an instant as a local YYYY-MM-DD calendar date without a UTC shift. */
+export function formatDateOnly(date: Date): string {
+  return format(date, "yyyy-MM-dd");
+}
+
 export function isOverdue(task: Task, now = new Date()): boolean {
   if (!task.dueDate || task.status === "done") return false;
-  return (
-    new Date(task.dueDate).getTime() < now.getTime() && !isSameDay(new Date(task.dueDate), now)
-  );
+  const due = parseDateOnly(task.dueDate);
+  return due.getTime() < now.getTime() && !isSameDay(due, now);
 }
 
 export function isDueToday(task: Task, now = new Date()): boolean {
   if (!task.dueDate || task.status === "done") return false;
-  return isSameDay(new Date(task.dueDate), now);
+  return isSameDay(parseDateOnly(task.dueDate), now);
 }
 
 export function formatDueDate(value?: string): string {
   if (!value) return "";
-  return format(new Date(value), "MMM d");
+  return format(parseDateOnly(value), "MMM d");
 }
 
 export function formatRelativeTime(value: string): string {
@@ -36,7 +55,7 @@ export function formatRelativeTime(value: string): string {
 
 export function formatFullDate(value?: string): string {
   if (!value) return "No date";
-  return format(new Date(value), "MMM d, yyyy");
+  return format(parseDateOnly(value), "MMM d, yyyy");
 }
 
 export function dueTone(task: Task, now = new Date()): "overdue" | "today" | "normal" {
@@ -85,7 +104,7 @@ export function getAvatarGradient(seed: string): string {
   return AVATAR_GRADIENTS[hash % AVATAR_GRADIENTS.length] ?? AVATAR_GRADIENTS[0]!;
 }
 
-export function daysUntil(value?: string): number | null {
+export function daysUntil(value?: string, now = new Date()): number | null {
   if (!value) return null;
-  return differenceInCalendarDays(new Date(value), new Date());
+  return differenceInCalendarDays(parseDateOnly(value), now);
 }
