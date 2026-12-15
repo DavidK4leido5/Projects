@@ -194,6 +194,8 @@ export function TaskMarkdownEditor({
       <div className="flex flex-wrap items-center gap-0.5 border-b border-border/70 bg-muted/30 px-1.5 py-1">
         {!preview ? (
           <>
+            {/* Toolbar actions only read refs in click handlers, not during render. */}
+            {/* eslint-disable-next-line react-hooks/refs */}
             {toolbar.map((item) => (
               <Button
                 key={item.label}

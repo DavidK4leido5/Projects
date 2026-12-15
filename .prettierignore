@@ -5,3 +5,4 @@ dist
 coverage
 pnpm-lock.yaml
 next-env.d.ts
+apps/taskflow-api/internal/notification/digest_email.html

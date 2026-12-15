@@ -230,6 +230,18 @@ DAILY_DIGEST_HOUR                local hour for the daily digest, 0-23 (8)
 
 ## Free deployment
 
+### CI/CD
+
+Production deploys are driven by GitHub. Do not run manual Render or Vercel
+deploys from a developer machine for normal changes.
+
+- Push to `master` runs `.github/workflows/ci.yml`.
+- Render's `taskflow-api` service has Auto-Deploy set to **After CI Checks
+  Pass**, so it deploys only when the workflow succeeds.
+- Vercel's `taskflow` project deploys `master` through its Git integration.
+- A failing CI run blocks the Render deployment. Fix the failing check and push
+  again rather than bypassing it.
+
 One Render free Singapore web service runs the Go binary from the root
 `render.yaml` blueprint. Vercel hosts the Vite frontend. Supabase Free hosts
 the database, queues, auth, and realtime. Render spins down after inactivity,

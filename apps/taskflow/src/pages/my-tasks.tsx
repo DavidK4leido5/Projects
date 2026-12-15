@@ -3,13 +3,7 @@ import { CalendarClock, CircleDashed, ListChecks, TriangleAlert } from "lucide-r
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/shared/empty-state";
 import { useWorkspace } from "@/hooks/use-workspace";
-import {
-  formatDueDate,
-  getInitials,
-  isDueToday,
-  isOverdue,
-  parseDateOnly,
-} from "@/lib/task-utils";
+import { formatDueDate, getInitials, isDueToday, isOverdue, parseDateOnly } from "@/lib/task-utils";
 import { statusStyles } from "@/lib/tone-styles";
 import { cn } from "@/lib/utils";
 

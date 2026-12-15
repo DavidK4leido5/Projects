@@ -24,7 +24,7 @@ export function parseAttachmentMarkdownRef(src: string | undefined): string | nu
 export function markdownImageAlt(value: string): string {
   return (
     value
-      .replace(/[\[\]\\]/g, " ")
+      .replace(/[[\]\\]/g, " ")
       .replace(/\s+/g, " ")
       .trim() || "image"
   );

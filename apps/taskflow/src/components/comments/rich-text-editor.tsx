@@ -123,6 +123,9 @@ export function RichTextEditor({
         placeholder,
         emptyEditorClass: "is-editor-empty",
       }),
+      // The suggestion callbacks run after render, so reading the latest refs
+      // here is safe; the React Compiler lint rule cannot see that boundary.
+      // eslint-disable-next-line react-hooks/refs
       Mention.configure({
         HTMLAttributes: { class: "comment-mention" },
         suggestion: {
@@ -142,9 +145,7 @@ export function RichTextEditor({
               );
             });
             const everyoneMatches =
-              !needle ||
-              "everyone".includes(needle) ||
-              "notify all board members".includes(needle);
+              !needle || "everyone".includes(needle) || "notify all board members".includes(needle);
             const options = everyoneMatches ? [EVERYONE_MEMBER, ...matches] : matches;
             return options.slice(0, 8);
           },
