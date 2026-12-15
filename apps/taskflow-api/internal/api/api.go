@@ -189,7 +189,36 @@ func (a *API) listTasks(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not load tasks")
 		return
 	}
+	if err := a.decorateTaskUnread(r.Context(), user.ID, tasks); err != nil {
+		a.logger.Error("decorate task unread", "error", err)
+		writeError(w, http.StatusInternalServerError, "could not load tasks")
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"tasks": tasks})
+}
+
+// decorateTaskUnread sets HasUnreadComments on each task for userID with a
+// single store query per response. Empty task lists skip the query.
+func (a *API) decorateTaskUnread(ctx context.Context, userID string, tasks []model.Task) error {
+	if len(tasks) == 0 {
+		return nil
+	}
+	ids := make([]string, len(tasks))
+	for i := range tasks {
+		ids[i] = tasks[i].ID
+	}
+	unread, err := a.store.UnreadCommentTaskIDs(ctx, userID, ids)
+	if err != nil {
+		return err
+	}
+	applyTaskUnreadFlags(tasks, unread)
+	return nil
+}
+
+func applyTaskUnreadFlags(tasks []model.Task, unread map[string]bool) {
+	for i := range tasks {
+		tasks[i].HasUnreadComments = unread[tasks[i].ID]
+	}
 }
 
 const maxDescriptionLength = 50_000
@@ -294,6 +323,7 @@ func (a *API) createTask(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not create task")
 		return
 	}
+	task.HasUnreadComments = false
 	writeJSON(w, http.StatusCreated, map[string]any{"task": task})
 }
 
@@ -543,7 +573,13 @@ func (a *API) patchTask(w http.ResponseWriter, r *http.Request) {
 			map[string]any{"pullRequestUrl": optionalStringValue(taskContext.PullRequestURL)},
 			map[string]any{"pullRequestUrl": optionalStringValue(task.PullRequestURL)})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"task": task})
+	tasks := []model.Task{task}
+	if err := a.decorateTaskUnread(r.Context(), user.ID, tasks); err != nil {
+		a.logger.Error("decorate task unread", "error", err)
+		writeError(w, http.StatusInternalServerError, "could not load task")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"task": tasks[0]})
 }
 
 func (a *API) deleteTask(w http.ResponseWriter, r *http.Request) {
@@ -611,6 +647,19 @@ func validPriority(value string) bool {
 func decodeJSON(r *http.Request, destination any) error {
 	decoder := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
 	return decoder.Decode(destination)
+}
+
+// decodeOptionalJSON decodes the body like decodeJSON but treats an empty body
+// as an empty object, for endpoints whose request body is optional.
+func decodeOptionalJSON(r *http.Request, destination any) error {
+	if r.Body == nil {
+		return nil
+	}
+	err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(destination)
+	if errors.Is(err, io.EOF) {
+		return nil
+	}
+	return err
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {

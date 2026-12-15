@@ -22,6 +22,12 @@ export interface WorkspaceData {
   currentUser: Profile;
 }
 
+/**
+ * Task JSON also carries hasUnreadComments. Widened locally so the mapper does
+ * not depend on the shared ApiTask row declaration being updated first.
+ */
+type ApiTaskWithUnread = ApiTask & { hasUnreadComments?: boolean };
+
 function memberName(email: string): string {
   const local = email.split("@")[0] ?? email;
   return local
@@ -35,7 +41,7 @@ export function toMember(id: string, email: string): Member {
   return { id, name: memberName(email) || "Member" };
 }
 
-export function mapTask(task: ApiTask, memberMap: Map<string, Member>): Task {
+export function mapTask(task: ApiTaskWithUnread, memberMap: Map<string, Member>): Task {
   const checklist: ChecklistItem[] = (task.checklist ?? []).map((item) => ({
     id: item.id,
     label: item.label,
@@ -70,6 +76,7 @@ export function mapTask(task: ApiTask, memberMap: Map<string, Member>): Task {
     dueDate: task.dueAt ? task.dueAt.slice(0, 10) : undefined,
     checklist,
     commentsCount: task.commentsCount ?? 0,
+    hasUnreadComments: task.hasUnreadComments === true,
     attachmentsCount: task.attachmentsCount ?? 0,
     createdAt: task.createdAt,
     activity: [],
@@ -126,6 +133,7 @@ export function mapWorkspace(payload: BootstrapPayload): WorkspaceData {
 export function mapComments(
   comments: Array<{
     id: string;
+    seq: number;
     authorId: string;
     authorEmail: string;
     body: string;
@@ -135,6 +143,7 @@ export function mapComments(
 ): TaskComment[] {
   return comments.map((comment) => ({
     id: comment.id,
+    seq: comment.seq,
     author:
       comment.authorId === currentUser.id
         ? currentUser

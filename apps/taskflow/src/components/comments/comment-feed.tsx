@@ -4,6 +4,7 @@ import {
   groupFeedByDate,
   groupThreads,
   isUnread,
+  latestCommentId,
   sortFeed,
   type CollabFeedItem,
   type CommentFilters,
@@ -25,7 +26,14 @@ interface CommentFeedProps {
   assignableMembers: Member[];
   search: string;
   actions: CommentItemActions;
-  onMarkRead: () => void;
+  /** Receives the last comment the reader actually saw, when one exists. */
+  onMarkRead: (lastCommentId?: string) => void;
+}
+
+const NEAR_BOTTOM_PX = 48;
+
+function isNearBottom(element: HTMLElement): boolean {
+  return element.scrollHeight - element.scrollTop - element.clientHeight < NEAR_BOTTOM_PX;
 }
 
 function matchesComment(
@@ -91,11 +99,20 @@ export function CommentFeed({
   const unreadIds = useMemo(() => {
     const ids = new Set<string>();
     for (const comment of allComments) {
-      if (isUnread(comment, thread.lastReadAt, currentUser.id)) ids.add(comment.id);
+      if (isUnread(comment, thread, currentUser.id)) ids.add(comment.id);
     }
     for (const id of manuallyUnread) ids.add(id);
     return ids;
-  }, [allComments, currentUser.id, manuallyUnread, thread.lastReadAt]);
+  }, [allComments, currentUser.id, manuallyUnread, thread]);
+
+  // Latest comment that can anchor the read cursor; kept in a ref so the
+  // debounced mark-read always sends the newest ID without changing identity.
+  const latestId = useMemo(() => latestCommentId(allComments), [allComments]);
+  const latestIdRef = useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    latestIdRef.current = latestId;
+  }, [latestId]);
 
   const advanceFilters =
     filters.mentions || filters.assigned || filters.attachments || filters.unresolved;
@@ -136,7 +153,7 @@ export function CommentFeed({
   const scheduleMarkRead = useCallback(() => {
     clearMarkTimer();
     markTimerRef.current = window.setTimeout(() => {
-      onMarkReadRef.current();
+      onMarkReadRef.current(latestIdRef.current);
       markTimerRef.current = null;
     }, 1000);
   }, [clearMarkTimer]);
@@ -151,10 +168,22 @@ export function CommentFeed({
   useLayoutEffect(() => {
     const element = scrollRef.current;
     if (!element) return;
-    const unread = element.querySelector<HTMLElement>('[data-unread="true"]');
-    if (unread && thread.lastReadAt) {
+    const hasCursor = thread.lastReadSeq !== undefined || Boolean(thread.lastReadAt);
+    const unread = hasCursor ? element.querySelector<HTMLElement>('[data-unread="true"]') : null;
+    if (unread) {
       unread.scrollIntoView({ block: "center" });
-      atBottomRef.current = false;
+      // A short feed can land on the bottom while showing the first unread
+      // item; that means the latest comment was reached too, so clear it.
+      const atBottom = isNearBottom(element);
+      atBottomRef.current = atBottom;
+      if (atBottom) {
+        setNewMessagesCount(0);
+        scheduleMarkRead();
+      }
+    } else if (unreadIds.size > 0) {
+      // Unread rows are filtered or collapsed out of the render, so the reader
+      // cannot have seen them; keep the dot until they are on screen.
+      atBottomRef.current = isNearBottom(element);
     } else {
       element.scrollTop = element.scrollHeight;
       atBottomRef.current = true;
@@ -165,16 +194,15 @@ export function CommentFeed({
   }, [taskId]);
 
   useEffect(() => {
-    const total = thread.comments.length;
+    // Replies count as new messages too, so track the flattened thread.
+    const total = allComments.length;
     if (previousCountRef.current === null) {
       previousCountRef.current = total;
-      previousIdsRef.current = new Set(thread.comments.map((comment) => comment.id));
+      previousIdsRef.current = new Set(allComments.map((comment) => comment.id));
       return;
     }
     if (total > previousCountRef.current) {
-      const newComments = thread.comments.filter(
-        (comment) => !previousIdsRef.current.has(comment.id),
-      );
+      const newComments = allComments.filter((comment) => !previousIdsRef.current.has(comment.id));
       const fromOther = newComments.some((comment) => comment.authorId !== currentUser.id);
       if (!atBottomRef.current && fromOther) {
         setNewMessagesCount(useAppStore.getState().comments.newMessagesCount + newComments.length);
@@ -184,8 +212,8 @@ export function CommentFeed({
       }
     }
     previousCountRef.current = total;
-    previousIdsRef.current = new Set(thread.comments.map((comment) => comment.id));
-  }, [currentUser.id, scheduleMarkRead, scrollToBottom, setNewMessagesCount, thread.comments]);
+    previousIdsRef.current = new Set(allComments.map((comment) => comment.id));
+  }, [allComments, currentUser.id, scheduleMarkRead, scrollToBottom, setNewMessagesCount]);
 
   useEffect(() => {
     return () => clearMarkTimer();
@@ -194,12 +222,14 @@ export function CommentFeed({
   function handleScroll() {
     const element = scrollRef.current;
     if (!element) return;
-    const atBottom = element.scrollHeight - element.scrollTop - element.clientHeight < 48;
+    const atBottom = isNearBottom(element);
     atBottomRef.current = atBottom;
-    if (atBottom) {
-      setNewMessagesCount(0);
-      scheduleMarkRead();
-    }
+    if (!atBottom) return;
+    // Unread rows hidden by a filter or a collapsed day are not on screen, so
+    // reaching the bottom must not mark them read.
+    if (unreadIds.size > 0 && !element.querySelector('[data-unread="true"]')) return;
+    setNewMessagesCount(0);
+    scheduleMarkRead();
   }
 
   function jumpToFirstUnread() {

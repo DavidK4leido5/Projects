@@ -32,6 +32,11 @@ func (a *API) bootstrap(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not load tasks")
 		return
 	}
+	if err := a.decorateTaskUnread(r.Context(), user.ID, tasks); err != nil {
+		a.logger.Error("decorate task unread", "error", err)
+		writeError(w, http.StatusInternalServerError, "could not load tasks")
+		return
+	}
 	labels, err := a.store.ListLabels(r.Context())
 	if err != nil {
 		a.logger.Error("list labels", "error", err)
@@ -522,7 +527,13 @@ func (a *API) getTask(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not load task")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"task": task})
+	tasks := []model.Task{task}
+	if err := a.decorateTaskUnread(r.Context(), user.ID, tasks); err != nil {
+		a.logger.Error("decorate task unread", "error", err)
+		writeError(w, http.StatusInternalServerError, "could not load task")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"task": tasks[0]})
 }
 
 func (a *API) setTaskLabels(w http.ResponseWriter, r *http.Request) {

@@ -199,13 +199,27 @@ func (a *API) getTaskRead(w http.ResponseWriter, r *http.Request) {
 	if _, ok := a.authorizeTaskAction(r.Context(), w, user, taskID, permissions.ActionTaskView, permissions.Resource{}); !ok {
 		return
 	}
-	readAt, err := a.store.TaskReadAt(r.Context(), user.ID, taskID)
+	read, err := a.store.TaskReadState(r.Context(), user.ID, taskID)
 	if err != nil {
 		a.logger.Error("load read state", "error", err)
 		writeError(w, http.StatusInternalServerError, "could not load read state")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"lastReadAt": readAt})
+	writeJSON(w, http.StatusOK, map[string]any{"lastReadAt": read.LastReadAt, "lastReadSeq": read.LastReadSeq})
+}
+
+type markTaskReadRequest struct {
+	LastCommentID string `json:"lastCommentId"`
+}
+
+// parseMarkTaskReadRequest reads the optional mark-read body. An empty body or
+// an empty lastCommentId means "mark the latest comment in the task".
+func parseMarkTaskReadRequest(r *http.Request) (string, error) {
+	var request markTaskReadRequest
+	if err := decodeOptionalJSON(r, &request); err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(request.LastCommentID), nil
 }
 
 func (a *API) markTaskRead(w http.ResponseWriter, r *http.Request) {
@@ -214,13 +228,22 @@ func (a *API) markTaskRead(w http.ResponseWriter, r *http.Request) {
 	if _, ok := a.authorizeTaskAction(r.Context(), w, user, taskID, permissions.ActionTaskView, permissions.Resource{}); !ok {
 		return
 	}
-	readAt, err := a.store.MarkTaskRead(r.Context(), user.ID, taskID)
+	lastCommentID, err := parseMarkTaskReadRequest(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	read, err := a.store.MarkTaskRead(r.Context(), user.ID, taskID, lastCommentID)
+	if errors.Is(err, store.ErrInvalidReadComment) {
+		writeError(w, http.StatusBadRequest, "lastCommentId must be a comment on this task")
+		return
+	}
 	if err != nil {
 		a.logger.Error("mark task read", "error", err)
 		writeError(w, http.StatusInternalServerError, "could not update read state")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"lastReadAt": readAt})
+	writeJSON(w, http.StatusOK, map[string]any{"lastReadAt": read.LastReadAt, "lastReadSeq": read.LastReadSeq})
 }
 
 func (a *API) listWatchers(w http.ResponseWriter, r *http.Request) {

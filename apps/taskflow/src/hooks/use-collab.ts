@@ -17,6 +17,7 @@ import {
   deleteAttachment,
   deleteComment,
   markTaskRead,
+  type MarkTaskReadResult,
   removeBoardMember,
   unwatchTask,
   updateComment,
@@ -28,6 +29,7 @@ import {
   type BoardMemberPage,
   type MemberPage,
 } from "@/lib/collab-api";
+import { commentSeqById, maxCommentSeq } from "@/lib/collab-utils";
 import type { WorkspaceData } from "@/lib/mappers";
 import {
   invalidateBoardMembers,
@@ -130,6 +132,23 @@ function currentActor(client: QueryClient, userId: string): Actor {
 function findMember(client: QueryClient, userId: string, memberId: string): Member | undefined {
   const profile = workspaceProfile(client, userId, memberId);
   return profile ? { id: profile.id, name: profile.name, avatarUrl: profile.avatarUrl } : undefined;
+}
+
+/** Flip one task's unread flag in the workspace cache without a refetch. */
+function setTaskUnreadComments(
+  client: QueryClient,
+  userId: string,
+  taskId: string,
+  hasUnread: boolean | undefined,
+): void {
+  client.setQueryData<WorkspaceData>(queryKeys.workspace(userId), (workspace) => {
+    if (!workspace) return workspace;
+    const index = workspace.tasks.findIndex((task) => task.id === taskId);
+    if (index < 0 || workspace.tasks[index].hasUnreadComments === hasUnread) return workspace;
+    const tasks = workspace.tasks.slice();
+    tasks[index] = { ...tasks[index], hasUnreadComments: hasUnread };
+    return { ...workspace, tasks };
+  });
 }
 
 /* ------------------------------------------------------------------ */
@@ -358,6 +377,9 @@ function optimisticComment(
   return {
     id,
     taskId,
+    // Unconfirmed rows never count as unread and never anchor a read cursor;
+    // the server assigns the real seq when it answers.
+    seq: 0,
     parentId: input.parentId,
     kind: input.kind ?? "comment",
     title: input.title,
@@ -827,30 +849,71 @@ export function useDeleteComment() {
   });
 }
 
+export interface MarkTaskReadInput {
+  taskId: string;
+  /** Last comment the reader actually saw; omitted marks the latest. */
+  lastCommentId?: string;
+}
+
+/**
+ * Advances the read cursor optimistically: the thread moves to the target
+ * comment's seq (or the newest seq when the target is unknown) and the task's
+ * unread flag clears in the workspace cache. The server response replaces the
+ * cursor; a failure restores both caches exactly as they were.
+ */
 export function useMarkTaskRead() {
   const userId = useSessionUserId();
   const client = useQueryClient();
 
   return useMutation({
-    mutationFn: (taskId: string): Promise<{ lastReadAt: string }> => markTaskRead(taskId),
-    onMutate: async (taskId) => {
+    mutationFn: ({ taskId, lastCommentId }: MarkTaskReadInput): Promise<MarkTaskReadResult> =>
+      markTaskRead(taskId, lastCommentId),
+    onMutate: async ({ taskId, lastCommentId }) => {
       const key = queryKeys.thread(taskId, userId);
+      await client.cancelQueries({ queryKey: queryKeys.threadRoot(taskId) });
+      await client.cancelQueries({ queryKey: queryKeys.workspace(userId) });
       const previous = client.getQueryData<CommentThread>(key);
+      const previousUnread = client
+        .getQueryData<WorkspaceData>(queryKeys.workspace(userId))
+        ?.tasks.find((task) => task.id === taskId)?.hasUnreadComments;
+      const targetSeq = previous
+        ? (commentSeqById(previous.comments, lastCommentId) ?? maxCommentSeq(previous.comments))
+        : undefined;
+      // The server cursor only moves forward; never let an older anchor regress it.
+      const optimisticSeq =
+        targetSeq !== undefined
+          ? Math.max(previous?.lastReadSeq ?? 0, targetSeq)
+          : previous?.lastReadSeq;
       const readAt = new Date().toISOString();
       client.setQueryData<CommentThread>(key, (thread) =>
-        thread ? { ...thread, lastReadAt: readAt } : thread,
+        thread
+          ? {
+              ...thread,
+              lastReadAt: readAt,
+              ...(optimisticSeq !== undefined ? { lastReadSeq: optimisticSeq } : {}),
+            }
+          : thread,
       );
-      return { previous, key };
+      setTaskUnreadComments(client, userId, taskId, false);
+      return { previous, previousUnread, key };
     },
-    onSuccess: (result, _taskId, context) => {
+    onSuccess: (result, { taskId }, context) => {
+      const key = context?.key ?? queryKeys.thread(taskId, userId);
+      client.setQueryData<CommentThread>(key, (thread) =>
+        thread
+          ? { ...thread, lastReadAt: result.lastReadAt, lastReadSeq: result.lastReadSeq }
+          : thread,
+      );
+      setTaskUnreadComments(client, userId, taskId, false);
+    },
+    onError: (_error, { taskId }, context) => {
       if (context) {
-        client.setQueryData<CommentThread>(context.key, (thread) =>
-          thread ? { ...thread, lastReadAt: result.lastReadAt } : thread,
-        );
+        if (context.previous) client.setQueryData(context.key, context.previous);
+        setTaskUnreadComments(client, userId, taskId, context.previousUnread);
       }
-    },
-    onError: (_error, _taskId, context) => {
-      if (context?.previous) client.setQueryData(context.key, context.previous);
+      // A refetch may have landed while the request was in flight; let the
+      // server state win over the restored snapshot.
+      invalidateThread(client, taskId);
     },
   });
 }

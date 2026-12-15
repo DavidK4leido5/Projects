@@ -52,9 +52,12 @@ export function CommentsPanel({ task }: { task: Task }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [editing, setEditing] = useState<TaskComment | null>(null);
 
-  const handleMarkRead = useCallback(() => {
-    markTaskRead.mutate(task.id);
-  }, [markTaskRead, task.id]);
+  const handleMarkRead = useCallback(
+    (lastCommentId?: string) => {
+      markTaskRead.mutate({ taskId: task.id, lastCommentId });
+    },
+    [markTaskRead, task.id],
+  );
 
   function handleCreate(input: CreateCommentInput) {
     if (!canComment) return;

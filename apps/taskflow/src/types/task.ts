@@ -53,6 +53,8 @@ export interface Task {
   dueDate?: string;
   checklist: ChecklistItem[];
   commentsCount: number;
+  /** True when comments by other people are newer than this user's read cursor. */
+  hasUnreadComments?: boolean;
   attachmentsCount: number;
   createdAt: string;
   activity: ActivityEntry[];
@@ -60,6 +62,8 @@ export interface Task {
 
 export interface TaskComment {
   id: string;
+  /** Monotonic per-task comment sequence; the read cursor compares against it. */
+  seq: number;
   author: Member;
   body: string;
   createdAt: string;

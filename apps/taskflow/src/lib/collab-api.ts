@@ -222,8 +222,24 @@ export async function deleteComment(commentId: string): Promise<void> {
   });
 }
 
-export async function markTaskRead(taskId: string): Promise<{ lastReadAt: string }> {
-  return apiRequest<{ lastReadAt: string }>(taskPath(taskId) + "/read", { method: "POST" });
+export interface MarkTaskReadResult {
+  lastReadAt: string;
+  lastReadSeq: number;
+}
+
+/**
+ * Advances the read cursor. Without a comment ID the API marks the latest
+ * comment; callers pass the last comment the reader actually saw so a
+ * concurrent comment stays unread.
+ */
+export async function markTaskRead(
+  taskId: string,
+  lastCommentId?: string,
+): Promise<MarkTaskReadResult> {
+  return apiRequest<MarkTaskReadResult>(taskPath(taskId) + "/read", {
+    method: "POST",
+    body: lastCommentId ? { lastCommentId } : undefined,
+  });
 }
 
 export async function watchTask(taskId: string): Promise<void> {

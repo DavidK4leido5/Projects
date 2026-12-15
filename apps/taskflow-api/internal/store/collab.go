@@ -16,9 +16,10 @@ import (
 )
 
 var (
-	ErrInvalidComment    = errors.New("invalid comment")
-	ErrInvalidParent     = errors.New("replies must be one level deep")
-	ErrInvalidAttachment = errors.New("invalid attachment")
+	ErrInvalidComment     = errors.New("invalid comment")
+	ErrInvalidParent      = errors.New("replies must be one level deep")
+	ErrInvalidAttachment  = errors.New("invalid attachment")
+	ErrInvalidReadComment = errors.New("comment is not available on this task")
 )
 
 type CommentAttachmentInput struct {
@@ -59,27 +60,69 @@ type UpdateCommentInput struct {
 	Pinned                   *bool
 }
 
-func (s *Store) TaskReadAt(ctx context.Context, userID, taskID string) (*time.Time, error) {
-	var readAt *time.Time
-	err := s.pool.QueryRow(ctx, `
-		select last_read_at from taskflow.comment_reads
-		where user_id = $1 and task_id = $2
-	`, userID, taskID).Scan(&readAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
-	}
-	return readAt, err
+type TaskReadState struct {
+	LastReadAt  *time.Time
+	LastReadSeq int64
 }
 
-func (s *Store) MarkTaskRead(ctx context.Context, userID, taskID string) (time.Time, error) {
-	var readAt time.Time
+// TaskReadState returns the reader's last read timestamp and cursor. A missing
+// row reads as no timestamp and a zero cursor.
+func (s *Store) TaskReadState(ctx context.Context, userID, taskID string) (TaskReadState, error) {
+	var state TaskReadState
 	err := s.pool.QueryRow(ctx, `
-		insert into taskflow.comment_reads (user_id, task_id, last_read_at)
-		values ($1, $2, now())
-		on conflict (user_id, task_id) do update set last_read_at = now()
-		returning last_read_at
-	`, userID, taskID).Scan(&readAt)
-	return readAt, err
+		select last_read_at, last_read_seq from taskflow.comment_reads
+		where user_id = $1 and task_id = $2
+	`, userID, taskID).Scan(&state.LastReadAt, &state.LastReadSeq)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return TaskReadState{}, nil
+	}
+	return state, err
+}
+
+// MarkTaskRead advances the reader's cursor for taskID and returns the stored
+// state. An empty lastCommentID targets the latest comment in the task; an
+// explicit ID must name a non-deleted comment on the same task. The cursor
+// only ever moves forward, while last_read_at always records this read.
+func (s *Store) MarkTaskRead(ctx context.Context, userID, taskID, lastCommentID string) (TaskReadState, error) {
+	targetSeq, err := s.readTargetSeq(ctx, taskID, lastCommentID)
+	if err != nil {
+		return TaskReadState{}, err
+	}
+
+	var state TaskReadState
+	err = s.pool.QueryRow(ctx, `
+		insert into taskflow.comment_reads (user_id, task_id, last_read_at, last_read_seq)
+		values ($1, $2, now(), $3)
+		on conflict (user_id, task_id) do update
+			set last_read_at = now(),
+				last_read_seq = greatest(comment_reads.last_read_seq, excluded.last_read_seq)
+		returning last_read_at, last_read_seq
+	`, userID, taskID, targetSeq).Scan(&state.LastReadAt, &state.LastReadSeq)
+	return state, err
+}
+
+func (s *Store) readTargetSeq(ctx context.Context, taskID, lastCommentID string) (int64, error) {
+	if lastCommentID == "" {
+		var seq int64
+		err := s.pool.QueryRow(ctx, `
+			select coalesce(max(seq), 0) from taskflow.comments where task_id = $1
+		`, taskID).Scan(&seq)
+		return seq, err
+	}
+
+	commentID, err := uuid.Parse(lastCommentID)
+	if err != nil {
+		return 0, ErrInvalidReadComment
+	}
+	var seq int64
+	err = s.pool.QueryRow(ctx, `
+		select seq from taskflow.comments
+		where id = $1 and task_id = $2 and deleted_at is null
+	`, commentID.String(), taskID).Scan(&seq)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, ErrInvalidReadComment
+	}
+	return seq, err
 }
 
 func (s *Store) Thread(ctx context.Context, taskID, userID string) (model.CommentThread, error) {
@@ -95,7 +138,7 @@ func (s *Store) Thread(ctx context.Context, taskID, userID string) (model.Commen
 	}
 
 	rows, err := s.pool.Query(ctx, `
-		select c.id::text, c.task_id::text, c.parent_id::text, c.kind, c.title,
+		select c.id::text, c.task_id::text, c.seq, c.parent_id::text, c.kind, c.title,
 			c.body_html, c.plain_text, c.author_id::text, coalesce(ap.name, ''),
 			c.author_email, ap.avatar_url, coalesce(array_to_string(c.mentions, ','), ''),
 			c.resolved, coalesce(rp.name, ''), c.resolved_at, c.pinned,
@@ -106,7 +149,7 @@ func (s *Store) Thread(ctx context.Context, taskID, userID string) (model.Commen
 		left join taskflow.profiles rp on rp.user_id = c.resolved_by
 		left join taskflow.profiles asp on asp.user_id = c.assignee_id
 		where c.task_id = $1
-		order by c.created_at asc, c.id asc
+		order by c.seq asc
 	`, taskID)
 	if err != nil {
 		return model.CommentThread{}, err
@@ -124,7 +167,7 @@ func (s *Store) Thread(ctx context.Context, taskID, userID string) (model.Commen
 		var assigneeEmail *string
 		var assigneeAvatar *string
 		if err := rows.Scan(
-			&comment.ID, &comment.TaskID, &comment.ParentID, &comment.Kind, &comment.Title,
+			&comment.ID, &comment.TaskID, &comment.Seq, &comment.ParentID, &comment.Kind, &comment.Title,
 			&comment.BodyHTML, &comment.PlainText, &comment.AuthorID, &comment.AuthorName,
 			&comment.AuthorEmail, &comment.AuthorAvatarURL, &mentionIDs,
 			&comment.Resolved, &resolvedByName, &comment.ResolvedAt, &comment.Pinned,
@@ -215,14 +258,14 @@ func (s *Store) Thread(ctx context.Context, taskID, userID string) (model.Commen
 	if err != nil {
 		return model.CommentThread{}, err
 	}
-	lastReadAt, err := s.TaskReadAt(ctx, userID, taskID)
+	read, err := s.TaskReadState(ctx, userID, taskID)
 	if err != nil {
 		return model.CommentThread{}, err
 	}
 
 	return model.CommentThread{
 		Comments: topLevel, Activity: activity, Watchers: watchers,
-		Watching: watching, LastReadAt: lastReadAt,
+		Watching: watching, LastReadAt: read.LastReadAt, LastReadSeq: read.LastReadSeq,
 	}, nil
 }
 

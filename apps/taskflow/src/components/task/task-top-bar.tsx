@@ -112,6 +112,17 @@ function TaskActionsMenu({
   );
 }
 
+/** Unread dot pinned to the comment icon; the ring keeps it legible on both themes. */
+function UnreadCommentDot() {
+  return (
+    <span
+      data-unread-indicator="true"
+      aria-hidden="true"
+      className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-primary ring-2 ring-background"
+    />
+  );
+}
+
 function TaskStatusSelect({
   status,
   onStatusChange,
@@ -213,6 +224,8 @@ export function TaskTopBar({
   canUpdateStatus = true,
 }: TaskTopBarProps) {
   const backHref = boardHref ?? `/boards/${board.id}`;
+  const hasUnreadComments = task.hasUnreadComments === true;
+  const commentLabel = `Open comments (${commentCount ?? 0}${hasUnreadComments ? ", unread" : ""})`;
 
   return (
     <>
@@ -234,11 +247,14 @@ export function TaskTopBar({
             <Button
               variant="ghost"
               size="icon-sm"
-              aria-label={`Open comments (${commentCount ?? 0})`}
+              aria-label={commentLabel}
               className="size-10 rounded-lg text-muted-foreground"
               onClick={onOpenComments}
             >
-              <MessageSquare className="size-4" aria-hidden="true" />
+              <span className="relative inline-flex shrink-0">
+                <MessageSquare className="size-4" aria-hidden="true" />
+                {hasUnreadComments ? <UnreadCommentDot /> : null}
+              </span>
             </Button>
           ) : null}
           <TaskActionsMenu
@@ -292,11 +308,14 @@ export function TaskTopBar({
             <Button
               variant="ghost"
               size="sm"
-              aria-label={`Open comments (${commentCount ?? 0})`}
+              aria-label={commentLabel}
               className="h-7 gap-1.5 px-2 text-[12px] text-muted-foreground"
               onClick={onOpenComments}
             >
-              <MessageSquare className="size-3.5" aria-hidden="true" />
+              <span className="relative inline-flex shrink-0">
+                <MessageSquare className="size-3.5" aria-hidden="true" />
+                {hasUnreadComments ? <UnreadCommentDot /> : null}
+              </span>
               Comments
               {(commentCount ?? 0) > 0 ? (
                 <span className="rounded bg-muted px-1 text-[10px] tabular-nums">

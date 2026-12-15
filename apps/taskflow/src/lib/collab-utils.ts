@@ -277,13 +277,81 @@ export function canDeleteComment(comment: TaskComment, userId: string, isAdmin =
   return !comment.deletedAt && (comment.authorId === userId || isAdmin);
 }
 
+export interface CommentReadCursor {
+  lastReadSeq?: number;
+  lastReadAt?: string;
+}
+
+export interface UnreadCommentCandidate {
+  /** Missing on payloads that predate the read cursor; falls back to lastReadAt. */
+  seq?: number;
+  createdAt: string;
+  authorId: string;
+  deletedAt?: string;
+}
+
+/**
+ * A comment is unread when someone else wrote it, it is not deleted, and it
+ * sits past this user's read cursor. Seq is authoritative when both sides have
+ * one; payloads without seq keep the timestamp comparison. Activity never
+ * reaches this helper, so system entries are never unread.
+ */
 export function isUnread(
-  item: { createdAt: string; authorId?: string },
-  lastReadAt: string | undefined,
+  comment: UnreadCommentCandidate,
+  cursor: CommentReadCursor | undefined,
   userId: string,
 ): boolean {
-  if (!lastReadAt || item.authorId === userId) return false;
-  return item.createdAt > lastReadAt;
+  if (comment.authorId === userId || comment.deletedAt) return false;
+  if (typeof comment.seq === "number" && typeof cursor?.lastReadSeq === "number") {
+    return comment.seq > cursor.lastReadSeq;
+  }
+  if (!cursor?.lastReadAt) return false;
+  return comment.createdAt > cursor.lastReadAt;
+}
+
+function flattenThread(comments: TaskComment[]): TaskComment[] {
+  const flat: TaskComment[] = [];
+  for (const comment of comments) {
+    flat.push(comment, ...(comment.replies ?? []));
+  }
+  return flat;
+}
+
+const isAssignedSeq = (value: number | undefined): value is number =>
+  typeof value === "number" && value > 0;
+
+/** Highest server-assigned comment seq in the thread, replies included. */
+export function maxCommentSeq(comments: TaskComment[]): number | undefined {
+  let max: number | undefined;
+  for (const comment of flattenThread(comments)) {
+    if (!isAssignedSeq(comment.seq)) continue;
+    if (max === undefined || comment.seq > max) max = comment.seq;
+  }
+  return max;
+}
+
+/** Server-assigned seq for one comment or reply, when it has one. */
+export function commentSeqById(
+  comments: TaskComment[],
+  commentId: string | undefined,
+): number | undefined {
+  if (!commentId) return undefined;
+  const match = flattenThread(comments).find((comment) => comment.id === commentId);
+  return match && isAssignedSeq(match.seq) ? match.seq : undefined;
+}
+
+/**
+ * ID that can anchor a read cursor: the highest seq among persisted, non-deleted
+ * comments, replies included. Deleted rows are rejected by the API and
+ * optimistic rows carry seq 0, so neither can anchor a read.
+ */
+export function latestCommentId(comments: TaskComment[]): string | undefined {
+  let latest: TaskComment | undefined;
+  for (const comment of flattenThread(comments)) {
+    if (!isAssignedSeq(comment.seq) || comment.deletedAt) continue;
+    if (!latest || comment.seq > (latest.seq ?? 0)) latest = comment;
+  }
+  return latest?.id;
 }
 
 export function isImageAttachment(attachment: Pick<Attachment, "mimeType">): boolean {

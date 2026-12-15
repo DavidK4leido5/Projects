@@ -43,6 +43,8 @@ export type CommentKind = "comment" | "post";
 export interface TaskComment {
   id: string;
   taskId: string;
+  /** Monotonic per-task comment sequence; the read cursor compares against it. */
+  seq: number;
   parentId?: string;
   kind: CommentKind;
   title?: string;
@@ -91,6 +93,8 @@ export interface CommentThread {
   watchers: CommentWatcher[];
   watching: boolean;
   lastReadAt?: string;
+  /** Highest comment seq this user has read; 0 (or missing) means nothing read. */
+  lastReadSeq?: number;
 }
 
 export interface CreateCommentInput {

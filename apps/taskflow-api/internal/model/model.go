@@ -8,27 +8,28 @@ const (
 )
 
 type Task struct {
-	ID               string          `json:"id"`
-	BoardID          string          `json:"boardId"`
-	Title            string          `json:"title"`
-	Subtitle         string          `json:"subtitle"`
-	Description      string          `json:"description"`
-	Status           string          `json:"status"`
-	Priority         string          `json:"priority"`
-	TaskType         string          `json:"taskType"`
-	PullRequestURL   *string         `json:"pullRequestUrl"`
-	DueAt            *time.Time      `json:"dueAt"`
-	NotifyEmail      *string         `json:"notifyEmail"`
-	CreatedBy        string          `json:"createdBy"`
-	CreatedByEmail   string          `json:"createdByEmail"`
-	CreatedAt        time.Time       `json:"createdAt"`
-	UpdatedAt        time.Time       `json:"updatedAt"`
-	CompletedAt      *time.Time      `json:"completedAt"`
-	Checklist        []ChecklistItem `json:"checklist"`
-	Labels           []Label         `json:"labels"`
-	Assignees        []Assignee      `json:"assignees"`
-	CommentsCount    int             `json:"commentsCount"`
-	AttachmentsCount int             `json:"attachmentsCount"`
+	ID                string          `json:"id"`
+	BoardID           string          `json:"boardId"`
+	Title             string          `json:"title"`
+	Subtitle          string          `json:"subtitle"`
+	Description       string          `json:"description"`
+	Status            string          `json:"status"`
+	Priority          string          `json:"priority"`
+	TaskType          string          `json:"taskType"`
+	PullRequestURL    *string         `json:"pullRequestUrl"`
+	DueAt             *time.Time      `json:"dueAt"`
+	NotifyEmail       *string         `json:"notifyEmail"`
+	CreatedBy         string          `json:"createdBy"`
+	CreatedByEmail    string          `json:"createdByEmail"`
+	CreatedAt         time.Time       `json:"createdAt"`
+	UpdatedAt         time.Time       `json:"updatedAt"`
+	CompletedAt       *time.Time      `json:"completedAt"`
+	Checklist         []ChecklistItem `json:"checklist"`
+	Labels            []Label         `json:"labels"`
+	Assignees         []Assignee      `json:"assignees"`
+	CommentsCount     int             `json:"commentsCount"`
+	HasUnreadComments bool            `json:"hasUnreadComments"`
+	AttachmentsCount  int             `json:"attachmentsCount"`
 }
 
 type Board struct {
@@ -140,6 +141,7 @@ type Attachment struct {
 type TaskComment struct {
 	ID              string        `json:"id"`
 	TaskID          string        `json:"taskId"`
+	Seq             int64         `json:"seq"`
 	ParentID        *string       `json:"parentId,omitempty"`
 	Kind            string        `json:"kind"`
 	Title           string        `json:"title,omitempty"`
@@ -183,11 +185,12 @@ type Watcher struct {
 }
 
 type CommentThread struct {
-	Comments   []TaskComment  `json:"comments"`
-	Activity   []TaskActivity `json:"activity"`
-	Watchers   []Watcher      `json:"watchers"`
-	Watching   bool           `json:"watching"`
-	LastReadAt *time.Time     `json:"lastReadAt,omitempty"`
+	Comments    []TaskComment  `json:"comments"`
+	Activity    []TaskActivity `json:"activity"`
+	Watchers    []Watcher      `json:"watchers"`
+	Watching    bool           `json:"watching"`
+	LastReadAt  *time.Time     `json:"lastReadAt,omitempty"`
+	LastReadSeq int64          `json:"lastReadSeq"`
 }
 
 type Event struct {
