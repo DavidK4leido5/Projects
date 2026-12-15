@@ -2,9 +2,13 @@ import { describe, expect, it } from "vitest";
 import type { TaskComment } from "@/types/collab";
 import {
   commentSeqById,
+  groupThreads,
   isUnread,
   latestCommentId,
   maxCommentSeq,
+  maxLiveCommentSeq,
+  sortFeed,
+  unreadCommentIds,
   type UnreadCommentCandidate,
 } from "./collab-utils";
 
@@ -97,6 +101,75 @@ describe("isUnread", () => {
   });
 });
 
+describe("unreadCommentIds", () => {
+  it("collects unread roots and replies while skipping own and deleted rows", () => {
+    const comments = [
+      comment({ id: "a", seq: 1 }),
+      comment({
+        id: "b",
+        seq: 2,
+        replies: [
+          comment({ id: "reply-unread", seq: 4, parentId: "b" }),
+          comment({ id: "reply-own", seq: 5, parentId: "b", authorId: ME }),
+          comment({
+            id: "reply-deleted",
+            seq: 6,
+            parentId: "b",
+            deletedAt: "2026-01-02T00:00:00.000Z",
+          }),
+        ],
+      }),
+      comment({ id: "c", seq: 3, authorId: ME }),
+    ];
+
+    expect([...unreadCommentIds(comments, { lastReadSeq: 2 }, ME)]).toEqual(["reply-unread"]);
+    expect([...unreadCommentIds(comments, undefined, ME)]).toEqual([]);
+  });
+});
+
+describe("thread ordering", () => {
+  it("orders roots and replies by seq when the server assigned one", () => {
+    const threads = groupThreads([
+      comment({ id: "root-late", seq: 5, createdAt: "2026-01-01T00:00:00.000Z" }),
+      comment({
+        id: "root-early",
+        seq: 2,
+        createdAt: "2026-01-03T00:00:00.000Z",
+        replies: [
+          comment({
+            id: "reply-late",
+            seq: 9,
+            parentId: "root-early",
+            createdAt: "2026-01-01T00:00:00.000Z",
+          }),
+          comment({
+            id: "reply-early",
+            seq: 7,
+            parentId: "root-early",
+            createdAt: "2026-01-05T00:00:00.000Z",
+          }),
+        ],
+      }),
+    ]);
+
+    expect(threads.map((thread) => thread.id)).toEqual(["root-early", "root-late"]);
+    expect(threads[0]?.replies.map((reply) => reply.id)).toEqual(["reply-early", "reply-late"]);
+  });
+
+  it("keeps feed comments in seq order so the DOM bottom matches the cursor", () => {
+    const feed = sortFeed(
+      [
+        comment({ id: "c3", seq: 3, createdAt: "2026-01-01T00:00:00.000Z" }),
+        comment({ id: "c1", seq: 1, createdAt: "2026-01-05T00:00:00.000Z" }),
+        comment({ id: "c2", seq: 2, createdAt: "2026-01-03T00:00:00.000Z" }),
+      ],
+      [],
+    );
+
+    expect(feed.map((item) => item.id)).toEqual(["c1", "c2", "c3"]);
+  });
+});
+
 describe("comment cursor helpers", () => {
   it("finds the highest seq across roots and replies", () => {
     const comments = [
@@ -130,10 +203,12 @@ describe("comment cursor helpers", () => {
     expect(latestCommentId(comments)).toBe("c");
     expect(commentSeqById(comments, "optimistic-comment-1")).toBeUndefined();
     expect(maxCommentSeq(comments)).toBe(4);
+    expect(maxLiveCommentSeq(comments)).toBe(2);
   });
 
   it("returns undefined for an empty thread", () => {
     expect(latestCommentId([])).toBeUndefined();
     expect(maxCommentSeq([])).toBeUndefined();
+    expect(maxLiveCommentSeq([])).toBeUndefined();
   });
 });

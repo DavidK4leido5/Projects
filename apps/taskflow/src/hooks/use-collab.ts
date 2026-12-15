@@ -29,12 +29,13 @@ import {
   type BoardMemberPage,
   type MemberPage,
 } from "@/lib/collab-api";
-import { commentSeqById, maxCommentSeq } from "@/lib/collab-utils";
+import { commentSeqById, maxLiveCommentSeq } from "@/lib/collab-utils";
 import type { WorkspaceData } from "@/lib/mappers";
 import {
   invalidateBoardMembers,
   invalidateTaskAttachments,
   invalidateThread,
+  invalidateWorkspace,
 } from "@/lib/query-invalidation";
 import {
   boardMemberCandidatesQueryOptions,
@@ -877,7 +878,7 @@ export function useMarkTaskRead() {
         .getQueryData<WorkspaceData>(queryKeys.workspace(userId))
         ?.tasks.find((task) => task.id === taskId)?.hasUnreadComments;
       const targetSeq = previous
-        ? (commentSeqById(previous.comments, lastCommentId) ?? maxCommentSeq(previous.comments))
+        ? (commentSeqById(previous.comments, lastCommentId) ?? maxLiveCommentSeq(previous.comments))
         : undefined;
       // The server cursor only moves forward; never let an older anchor regress it.
       const optimisticSeq =
@@ -899,12 +900,23 @@ export function useMarkTaskRead() {
     },
     onSuccess: (result, { taskId }, context) => {
       const key = context?.key ?? queryKeys.thread(taskId, userId);
+      const current = client.getQueryData<CommentThread>(key);
+      const latestSeq = current ? maxLiveCommentSeq(current.comments) : undefined;
+      // A comment can land while this read is in flight. Only clear the task
+      // flag when the stored cursor actually covers the thread as it is now.
+      const covered = latestSeq === undefined || result.lastReadSeq >= latestSeq;
       client.setQueryData<CommentThread>(key, (thread) =>
         thread
           ? { ...thread, lastReadAt: result.lastReadAt, lastReadSeq: result.lastReadSeq }
           : thread,
       );
-      setTaskUnreadComments(client, userId, taskId, false);
+      if (covered) {
+        setTaskUnreadComments(client, userId, taskId, false);
+        return;
+      }
+      // Keep the unread flag and let the workspace refetch reconcile it.
+      setTaskUnreadComments(client, userId, taskId, true);
+      invalidateWorkspace(client);
     },
     onError: (_error, { taskId }, context) => {
       if (context) {

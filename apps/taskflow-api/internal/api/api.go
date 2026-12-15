@@ -573,11 +573,12 @@ func (a *API) patchTask(w http.ResponseWriter, r *http.Request) {
 			map[string]any{"pullRequestUrl": optionalStringValue(taskContext.PullRequestURL)},
 			map[string]any{"pullRequestUrl": optionalStringValue(task.PullRequestURL)})
 	}
+	// Comments cannot change during a task PATCH, so a failed decoration is
+	// logged and left false rather than turning a committed update into a 500.
 	tasks := []model.Task{task}
 	if err := a.decorateTaskUnread(r.Context(), user.ID, tasks); err != nil {
-		a.logger.Error("decorate task unread", "error", err)
-		writeError(w, http.StatusInternalServerError, "could not load task")
-		return
+		a.logger.Warn("decorate task unread after update", "error", err, "taskId", id)
+		tasks[0].HasUnreadComments = false
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"task": tasks[0]})
 }

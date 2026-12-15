@@ -174,6 +174,28 @@ export function sanitizeCommentHtml(html: string): string {
 
 export const sanitizeHtml = sanitizeCommentHtml;
 
+const isAssignedSeq = (value: number | undefined): value is number =>
+  typeof value === "number" && value > 0;
+
+function flattenThread(comments: TaskComment[]): TaskComment[] {
+  const flat: TaskComment[] = [];
+  for (const comment of comments) {
+    flat.push(comment, ...(comment.replies ?? []));
+  }
+  return flat;
+}
+
+/**
+ * Backend order is seq asc; activity and legacy rows without a seq fall back to
+ * createdAt. Sorting by seq keeps the feed bottom aligned with the read cursor.
+ */
+function compareComments(a: TaskComment, b: TaskComment): number {
+  if (isAssignedSeq(a.seq) && isAssignedSeq(b.seq) && a.seq !== b.seq) {
+    return a.seq - b.seq;
+  }
+  return a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
+}
+
 export function groupThreads(comments: TaskComment[]): TaskComment[] {
   const byId = new Map<string, TaskComment>();
   const allComments = new Map<string, TaskComment>();
@@ -198,9 +220,9 @@ export function groupThreads(comments: TaskComment[]): TaskComment[] {
   }
 
   for (const comment of byId.values()) {
-    comment.replies.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    comment.replies.sort(compareComments);
   }
-  roots.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  roots.sort(compareComments);
   return roots;
 }
 
@@ -223,6 +245,9 @@ export function sortFeed(comments: TaskComment[], activity: TaskActivity[]): Col
   ];
 
   return items.sort((a, b) => {
+    const aSeq = a.kind === "comment" && isAssignedSeq(a.comment.seq) ? a.comment.seq : undefined;
+    const bSeq = b.kind === "comment" && isAssignedSeq(b.comment.seq) ? b.comment.seq : undefined;
+    if (aSeq !== undefined && bSeq !== undefined && aSeq !== bSeq) return aSeq - bSeq;
     const byDate = a.createdAt.localeCompare(b.createdAt);
     return byDate === 0 ? a.id.localeCompare(b.id) : byDate;
   });
@@ -309,16 +334,18 @@ export function isUnread(
   return comment.createdAt > cursor.lastReadAt;
 }
 
-function flattenThread(comments: TaskComment[]): TaskComment[] {
-  const flat: TaskComment[] = [];
-  for (const comment of comments) {
-    flat.push(comment, ...(comment.replies ?? []));
+/** IDs of comments this user has not read yet, replies included. */
+export function unreadCommentIds(
+  comments: TaskComment[],
+  cursor: CommentReadCursor | undefined,
+  userId: string,
+): Set<string> {
+  const ids = new Set<string>();
+  for (const comment of flattenThread(comments)) {
+    if (isUnread(comment, cursor, userId)) ids.add(comment.id);
   }
-  return flat;
+  return ids;
 }
-
-const isAssignedSeq = (value: number | undefined): value is number =>
-  typeof value === "number" && value > 0;
 
 /** Highest server-assigned comment seq in the thread, replies included. */
 export function maxCommentSeq(comments: TaskComment[]): number | undefined {
@@ -340,18 +367,27 @@ export function commentSeqById(
   return match && isAssignedSeq(match.seq) ? match.seq : undefined;
 }
 
+function latestLiveComment(comments: TaskComment[]): TaskComment | undefined {
+  let latest: TaskComment | undefined;
+  for (const comment of flattenThread(comments)) {
+    if (!isAssignedSeq(comment.seq) || comment.deletedAt) continue;
+    if (!latest || comment.seq > (latest.seq ?? 0)) latest = comment;
+  }
+  return latest;
+}
+
+/** Highest seq among live (non-deleted) comments, replies included. */
+export function maxLiveCommentSeq(comments: TaskComment[]): number | undefined {
+  return latestLiveComment(comments)?.seq;
+}
+
 /**
  * ID that can anchor a read cursor: the highest seq among persisted, non-deleted
  * comments, replies included. Deleted rows are rejected by the API and
  * optimistic rows carry seq 0, so neither can anchor a read.
  */
 export function latestCommentId(comments: TaskComment[]): string | undefined {
-  let latest: TaskComment | undefined;
-  for (const comment of flattenThread(comments)) {
-    if (!isAssignedSeq(comment.seq) || comment.deletedAt) continue;
-    if (!latest || comment.seq > (latest.seq ?? 0)) latest = comment;
-  }
-  return latest?.id;
+  return latestLiveComment(comments)?.id;
 }
 
 export function isImageAttachment(attachment: Pick<Attachment, "mimeType">): boolean {

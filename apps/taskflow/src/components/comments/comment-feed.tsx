@@ -3,9 +3,9 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import {
   groupFeedByDate,
   groupThreads,
-  isUnread,
   latestCommentId,
   sortFeed,
+  unreadCommentIds,
   type CollabFeedItem,
   type CommentFilters,
 } from "@/lib/collab-utils";
@@ -96,23 +96,33 @@ export function CommentFeed({
     return list;
   }, [roots]);
 
+  // What the server still considers unread. Manually marked rows are only a
+  // local styling concern and must never trigger or block a read write.
+  const serverUnreadIds = useMemo(
+    () => unreadCommentIds(thread.comments, thread, currentUser.id),
+    [thread, currentUser.id],
+  );
+
   const unreadIds = useMemo(() => {
-    const ids = new Set<string>();
-    for (const comment of allComments) {
-      if (isUnread(comment, thread, currentUser.id)) ids.add(comment.id);
-    }
+    if (manuallyUnread.size === 0) return serverUnreadIds;
+    const ids = new Set(serverUnreadIds);
     for (const id of manuallyUnread) ids.add(id);
     return ids;
-  }, [allComments, currentUser.id, manuallyUnread, thread]);
+  }, [manuallyUnread, serverUnreadIds]);
 
   // Latest comment that can anchor the read cursor; kept in a ref so the
   // debounced mark-read always sends the newest ID without changing identity.
   const latestId = useMemo(() => latestCommentId(allComments), [allComments]);
-  const latestIdRef = useRef<string | undefined>(undefined);
+  const latestIdRef = useRef(latestId);
+  const serverUnreadIdsRef = useRef(serverUnreadIds);
 
   useEffect(() => {
     latestIdRef.current = latestId;
   }, [latestId]);
+
+  useEffect(() => {
+    serverUnreadIdsRef.current = serverUnreadIds;
+  }, [serverUnreadIds]);
 
   const advanceFilters =
     filters.mentions || filters.assigned || filters.attachments || filters.unresolved;
@@ -150,13 +160,35 @@ export function CommentFeed({
     }
   }, []);
 
+  /**
+   * A read may only be recorded when the reader is at the bottom right now and
+   * every server-unread comment is rendered (nothing hidden by a filter, a
+   * collapsed day, or a collapsed reply thread). Checked at fire time so a
+   * scroll away or a late refetch cancels the write.
+   */
+  const canMarkReadNow = useCallback((): boolean => {
+    const element = scrollRef.current;
+    if (!element || !isNearBottom(element)) return false;
+    const unread = serverUnreadIdsRef.current;
+    if (unread.size === 0) return false;
+    for (const id of unread) {
+      if (!element.querySelector(`[data-comment-id="${id}"]`)) return false;
+    }
+    return true;
+  }, []);
+
   const scheduleMarkRead = useCallback(() => {
+    // Nothing new on the server: don't write on every scroll or manual unread.
+    if (serverUnreadIdsRef.current.size === 0) return;
     clearMarkTimer();
+    // Capture the anchor at schedule time; later comments reschedule this.
+    const anchor = latestIdRef.current;
     markTimerRef.current = window.setTimeout(() => {
-      onMarkReadRef.current(latestIdRef.current);
       markTimerRef.current = null;
+      if (!canMarkReadNow()) return;
+      onMarkReadRef.current(anchor);
     }, 1000);
-  }, [clearMarkTimer]);
+  }, [canMarkReadNow, clearMarkTimer]);
 
   const scrollToBottom = useCallback(() => {
     const element = scrollRef.current;
@@ -168,26 +200,25 @@ export function CommentFeed({
   useLayoutEffect(() => {
     const element = scrollRef.current;
     if (!element) return;
-    const hasCursor = thread.lastReadSeq !== undefined || Boolean(thread.lastReadAt);
-    const unread = hasCursor ? element.querySelector<HTMLElement>('[data-unread="true"]') : null;
+    const unread =
+      serverUnreadIds.size > 0 ? element.querySelector<HTMLElement>('[data-unread="true"]') : null;
     if (unread) {
       unread.scrollIntoView({ block: "center" });
       // A short feed can land on the bottom while showing the first unread
-      // item; that means the latest comment was reached too, so clear it.
+      // item; that means the latest comment was reached too.
       const atBottom = isNearBottom(element);
       atBottomRef.current = atBottom;
       if (atBottom) {
         setNewMessagesCount(0);
         scheduleMarkRead();
       }
-    } else if (unreadIds.size > 0) {
-      // Unread rows are filtered or collapsed out of the render, so the reader
-      // cannot have seen them; keep the dot until they are on screen.
+    } else if (serverUnreadIds.size > 0) {
+      // Unread rows are hidden by the current filter/search or a collapsed
+      // thread, so the reader has not seen them; keep the dot.
       atBottomRef.current = isNearBottom(element);
     } else {
       element.scrollTop = element.scrollHeight;
       atBottomRef.current = true;
-      scheduleMarkRead();
     }
     // Only run when the open task changes; later updates must not reset scroll.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -225,9 +256,7 @@ export function CommentFeed({
     const atBottom = isNearBottom(element);
     atBottomRef.current = atBottom;
     if (!atBottom) return;
-    // Unread rows hidden by a filter or a collapsed day are not on screen, so
-    // reaching the bottom must not mark them read.
-    if (unreadIds.size > 0 && !element.querySelector('[data-unread="true"]')) return;
+    if (serverUnreadIdsRef.current.size === 0) return;
     setNewMessagesCount(0);
     scheduleMarkRead();
   }

@@ -166,6 +166,7 @@ export function CommentItem({
     <article
       id={"comment-" + comment.id}
       data-comment-id={comment.id}
+      data-comment-seq={comment.seq}
       data-unread={isUnread ? "true" : "false"}
       className={cn(
         "group relative flex gap-2.5 py-2",
