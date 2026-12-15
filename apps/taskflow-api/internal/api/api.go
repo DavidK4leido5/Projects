@@ -274,7 +274,7 @@ func (a *API) createTask(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid status or priority")
 		return
 	}
-	dueAt, err := parseDueAt(request.DueAt)
+	dueAt, err := parseDueAt(request.DueAt, a.config.Location())
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -481,7 +481,7 @@ func (a *API) patchTask(w http.ResponseWriter, r *http.Request) {
 		if request.DueAt.Value == nil || strings.TrimSpace(*request.DueAt.Value) == "" {
 			patch.ClearDue = true
 		} else {
-			value, err := parseDueAt(request.DueAt.Value)
+			value, err := parseDueAt(request.DueAt.Value, a.config.Location())
 			if err != nil {
 				writeError(w, http.StatusBadRequest, err.Error())
 				return
@@ -615,9 +615,12 @@ func (a *API) deleteTask(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func parseDueAt(value *string) (*string, error) {
+func parseDueAt(value *string, loc *time.Location) (*string, error) {
 	if value == nil || strings.TrimSpace(*value) == "" {
 		return nil, nil
+	}
+	if loc == nil {
+		loc = time.UTC
 	}
 	trimmed := strings.TrimSpace(*value)
 	if parsed, err := time.Parse("2006-01-02", trimmed); err == nil {
@@ -625,7 +628,9 @@ func parseDueAt(value *string) (*string, error) {
 		return &date, nil
 	}
 	if parsed, err := time.Parse(time.RFC3339, trimmed); err == nil {
-		date := parsed.UTC().Format("2006-01-02")
+		// Match the migration: legacy timestamps become the local calendar
+		// date in APP_TIMEZONE, not the UTC date.
+		date := parsed.In(loc).Format("2006-01-02")
 		return &date, nil
 	}
 	return nil, errors.New("dueAt must be a YYYY-MM-DD date")

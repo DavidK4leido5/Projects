@@ -3,7 +3,13 @@ import { CalendarClock, CircleDashed, ListChecks, TriangleAlert } from "lucide-r
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/shared/empty-state";
 import { useWorkspace } from "@/hooks/use-workspace";
-import { formatDueDate, getInitials, isDueToday, isOverdue } from "@/lib/task-utils";
+import {
+  formatDueDate,
+  getInitials,
+  isDueToday,
+  isOverdue,
+  parseDateOnly,
+} from "@/lib/task-utils";
 import { statusStyles } from "@/lib/tone-styles";
 import { cn } from "@/lib/utils";
 
@@ -36,8 +42,8 @@ export default function MyTasksPage() {
     .filter((task) => task.assignees.some((member) => member.id === currentUser.id))
     .sort(
       (a, b) =>
-        new Date(a.dueDate ?? "9999-12-31").getTime() -
-        new Date(b.dueDate ?? "9999-12-31").getTime(),
+        parseDateOnly(a.dueDate ?? "9999-12-31").getTime() -
+        parseDateOnly(b.dueDate ?? "9999-12-31").getTime(),
     );
   const openTasks = myTasks.filter((task) => task.status !== "done");
   const dueToday = openTasks.filter((task) => isDueToday(task, now)).length;

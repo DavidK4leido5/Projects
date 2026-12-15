@@ -155,6 +155,7 @@ func (s *Store) LoadDigestUpdates(ctx context.Context, userID string, since, unt
 		where n.user_id = $1
 		  and n.task_id is not null
 		  and n.kind <> $2
+		  and n.kind <> 'task.due_soon'
 		  and n.created_at >= $3
 		  and n.created_at <= $4
 		order by n.created_at desc, n.id desc

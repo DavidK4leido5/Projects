@@ -150,54 +150,22 @@ func (w *Worker) handleEmailMessage(ctx context.Context, body []byte) error {
 }
 
 func (w *Worker) handleNotification(ctx context.Context, event model.Event) error {
-	title, body := notificationCopy(event)
-	if title == "" {
-		return nil
+	// The legacy hourly due-soon queue was removed in favor of the daily
+	// digest. Discard old messages that were already queued before cutover
+	// instead of turning them into duplicate reminders.
+	if event.Type == "task.due_soon" {
+		w.logger.Info("discarding legacy due-soon notification", "eventId", event.ID)
 	}
-	record := model.Notification{
-		UserID:  event.Task.CreatedBy,
-		TaskID:  stringPtr(event.Task.ID),
-		EventID: event.ID,
-		Kind:    event.Type,
-		Title:   title,
-		Body:    body,
-	}
-	return w.store.CreateNotification(ctx, record)
+	return nil
 }
 
 func (w *Worker) handleEmail(ctx context.Context, event model.Event) error {
-	if event.Type != "task.due_soon" {
-		return nil
+	// Legacy due-soon emails are no longer sent; reminders live in the daily
+	// digest. Old queued messages are acknowledged and ignored.
+	if event.Type == "task.due_soon" {
+		w.logger.Info("discarding legacy due-soon email", "eventId", event.ID)
 	}
-	if event.Task.NotifyEmail == nil || strings.TrimSpace(*event.Task.NotifyEmail) == "" {
-		return nil
-	}
-
-	subject, body := emailCopy(event)
-	status, alreadySent, err := w.store.ClaimEmail(ctx, event.ID, event.Task.ID, *event.Task.NotifyEmail, subject)
-	if err != nil {
-		return err
-	}
-	if alreadySent || status == "sent" {
-		return nil
-	}
-
-	providerID, sendErr := w.mailer.Send(ctx, email.Message{
-		To:      *event.Task.NotifyEmail,
-		Subject: subject,
-		Task:    event.Task.Title,
-		Body:    body,
-		EventID: event.ID,
-	})
-	if sendErr != nil {
-		_ = w.store.MarkEmailFailure(ctx, event.ID, sendErr.Error())
-		if email.IsPermanent(sendErr) {
-			w.logger.Warn("permanent due-reminder email failure", "eventId", event.ID, "error", sendErr)
-			return nil
-		}
-		return sendErr
-	}
-	return w.store.MarkEmail(ctx, event.ID, "sent", providerID, "")
+	return nil
 }
 
 // validBatchEmail reports whether a notification.batch envelope has enough
@@ -294,20 +262,6 @@ func (w *Worker) handleMentionEmail(ctx context.Context, job notification.EmailJ
 		return sendErr
 	}
 	return w.store.MarkBatchEmail(ctx, job.BatchID, job.To, "sent", providerID, "")
-}
-
-// notificationCopy is the legacy queue copy. Phase 1 batched notifications
-// replaced creation/update/deletion app notifications; only due reminders still
-// use the legacy queues.
-func notificationCopy(event model.Event) (string, string) {
-	if event.Type == "task.due_soon" {
-		return "Due soon: " + event.Task.Title, "This task is due within the next hour."
-	}
-	return "", ""
-}
-
-func emailCopy(event model.Event) (string, string) {
-	return "Task due soon: " + event.Task.Title, "Your task is due within the next hour."
 }
 
 func stringPtr(value string) *string {

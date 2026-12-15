@@ -30,7 +30,8 @@ function errorMessage(error: { message?: string } | null, fallback: string): str
 function internalPath(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   const path = value.trim();
-  if (!path.startsWith("/") || path.startsWith("//")) return undefined;
+  // Also reject backslash-prefixed paths: browsers treat /\\host as //host.
+  if (!path.startsWith("/") || path.startsWith("//") || path.startsWith("/\\")) return undefined;
   return path;
 }
 
@@ -45,18 +46,22 @@ export interface NotificationAvailability {
  * old payload href: a deleted task nulls task_id but leaves the URL in payload,
  * which would otherwise deep-link into a dead task page.
  *
- * Rows without a board (daily digests) follow the worker's href, even when
- * availability is supplied. With availability supplied, board links are only
- * returned when the current workspace still contains the board (and task, if
- * the row has one). A notification for a deleted task falls back to its board;
- * one for a board the user was removed from stays in the inbox as a
- * non-navigable row.
+ * Boardless rows only follow the worker's href when they are daily digests;
+ * other boardless rows (such as an invitation whose board was deleted) stay
+ * non-navigable when availability is supplied. With availability supplied,
+ * board links are only returned when the current workspace still contains the
+ * board (and task, if the row has one). A notification for a deleted task
+ * falls back to its board; one for a board the user was removed from stays in
+ * the inbox as a non-navigable row.
  */
 export function notificationHref(
-  item: Pick<NotificationItem, "href" | "boardId" | "taskId">,
+  item: Pick<NotificationItem, "href" | "boardId" | "taskId" | "kind">,
   available?: NotificationAvailability,
 ): string | null {
-  if (!item.boardId) return item.href ?? null;
+  if (!item.boardId) {
+    if (available) return item.kind === "daily.digest" ? (item.href ?? null) : null;
+    return item.href ?? null;
+  }
   if (available && !available.boardIds.has(item.boardId)) return null;
   if (available && item.taskId && !available.taskIds.has(item.taskId)) {
     return `/boards/${item.boardId}`;

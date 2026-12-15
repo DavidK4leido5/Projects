@@ -1,4 +1,4 @@
-﻿# Taskflow
+# Taskflow
 
 Event-driven task management showcase inside the Projects monorepo.
 
@@ -10,13 +10,14 @@ The `apps/taskflow` frontend is a React + Vite multi-board Kanban UI connected t
 apps/taskflow            React + Vite frontend
 apps/taskflow-api        Go API, notification consumer, email consumer
 infra/taskflow           Docker Compose development stack
-supabase migration       schema, queues, RLS, Realtime, Cron
+supabase migration       schema, queues, RLS, Realtime
 ```
 
-Supabase handles Postgres, Auth, Realtime, and Queues (PGMQ). Supabase Cron
-enqueues due-task reminders. The Go process uses one connection pool and one
-binary, but the HTTP API and the two consumers are separate packages and
-goroutines. That is the free Render deployment shape.
+Supabase handles Postgres, Auth, Realtime, and Queues (PGMQ). The Go process
+uses one connection pool and one binary, but the HTTP API and the consumers
+are separate packages and goroutines. That is the free Render deployment
+shape. A daily worker loop sends the combined task digest; no due-reminder
+cron job is used.
 
 ## Supabase setup
 
@@ -33,12 +34,13 @@ pnpm dlx supabase db push
 The project is `task-management-event-driven` in `ap-southeast-1` (ref
 `pjtrepzqnhdqzepmnlim`).
 
-If the hosted project has not enabled the modules yet, enable Queues/PGMQ and
-Cron in the Supabase dashboard under Integrations before pushing. If the CLI
+If the hosted project has not enabled the modules yet, enable Queues/PGMQ in
+the Supabase dashboard under Integrations before pushing. If the CLI
 cannot run interactively, the same migration can be pasted into the Supabase
 SQL Editor. It is written to be safe to run again. The migration
 creates the queues, Realtime publication, RLS policies, and the
-`taskflow-due-reminders` cron job.
+legacy `taskflow-due-reminders` cron job is removed so reminders come only from
+the daily digest.
 
 The migration also exposes the `taskflow` schema through PostgREST so the
 browser can read notifications directly. If that statement is rejected, add
@@ -154,10 +156,21 @@ recipient, with no duplicate rows on retry. The batch id plus the unique
 `(batch_id, user_id)` and `(batch_id, to_email)` indexes make both paths
 idempotent.
 
-Supabase Cron runs every minute and enqueues `task.due_soon` for tasks due
-within the next hour and not already reminded. Changing a task's due date
-clears `reminder_sent_at` so it can be reminded again. Due reminders use the
-legacy queue path; task activity uses the batch pipeline above.
+Due dates are day-only (`YYYY-MM-DD`) and stored as Postgres `date`, so a task
+is never due at a specific time. The worker runs one combined daily digest per
+active user at `DAILY_DIGEST_HOUR` in `APP_TIMEZONE` (8:00 AM Asia/Manila by
+default), with a short catch-up window if a deploy misses the exact hour. The
+digest sends one in-app notification and one email covering:
+
+- tasks due today, tomorrow, or overdue, for assignees (or the creator when a
+  task has no assignees);
+- task updates from the user's notifications in the last 24 hours.
+
+Digests with nothing to report are skipped. The `daily_digests` primary key on
+`(user_id, digest_date)` ensures at-most-once delivery per user per local day.
+The removed `taskflow-due-reminders` cron and legacy `task.due_soon` queue
+messages are no longer processed; old queued messages are acknowledged and
+discarded. Task activity uses the batch pipeline above.
 
 ## Board invitations
 
@@ -236,7 +249,8 @@ Supabase project:         task-management-event-driven
 
 Render environment: `DATABASE_URL`, `SUPABASE_URL`, `CORS_ORIGINS`,
 `APP_URL`, `EMAIL_PROVIDER=brevo`, `BREVO_API_KEY`, `EMAIL_FROM`,
-`EMAIL_REPLY_TO` (optional), and the optional `NOTIFICATION_*` batch
+`EMAIL_REPLY_TO` (optional), the optional `NOTIFICATION_*` batch settings, and
+the optional `APP_TIMEZONE`, `DAILY_DIGEST_ENABLED`, and `DAILY_DIGEST_HOUR`
 settings. Resend keys are optional and need a verified domain. Do not set
 `PORT`; Render provides it.
 
@@ -259,4 +273,3 @@ pnpm --filter @repo/taskflow build
 pnpm lint
 pnpm typecheck
 ```
-

@@ -15,11 +15,16 @@ import (
 const (
 	digestDateLayout   = "2006-01-02"
 	digestTickInterval = time.Minute
+	// digestCatchupHours keeps the digest eligible for a few hours after the
+	// configured hour, so a deploy or restart that misses the exact hour still
+	// sends that day's digest. Claims keep retries at-most-once per user.
+	digestCatchupHours = 3
 )
 
-// dailyDigestLoop runs the all-users digest pass once per local digest hour.
-// The claim table makes repeated ticks inside that hour harmless, and the
-// loop remembers the date it completed so it stops querying until tomorrow.
+// dailyDigestLoop runs the all-users digest pass during the configured local
+// hour and a short catch-up window after it. The claim table makes repeated
+// ticks harmless, and the loop remembers the date it completed so it stops
+// querying until tomorrow.
 func (w *Worker) dailyDigestLoop(ctx context.Context) {
 	if !w.config.DailyDigestEnabled {
 		w.logger.Info("daily digest disabled")
@@ -53,13 +58,14 @@ func (w *Worker) dailyDigestLoop(ctx context.Context) {
 }
 
 // digestRunDate reports whether now falls in the configured local digest hour
-// and returns the local date used as the dedupe key.
+// or the catch-up window after it, and returns the local date used as the
+// dedupe key.
 func digestRunDate(now time.Time, loc *time.Location, hour int) (string, bool) {
 	if loc == nil {
 		loc = time.UTC
 	}
 	local := now.In(loc)
-	if local.Hour() != hour {
+	if local.Hour() < hour || local.Hour() >= hour+digestCatchupHours {
 		return "", false
 	}
 	return local.Format(digestDateLayout), true

@@ -1,4 +1,4 @@
-﻿import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NotificationRow } from "@/types/notification";
 
 /**
@@ -146,6 +146,7 @@ describe("mapNotification", () => {
     for (const href of [
       "javascript:alert(1)",
       "//evil.example/boards/board-1",
+      "/\\\\evil.example/boards/board-1",
       "https://evil.test",
     ]) {
       const item = mapNotification(row({ payload: { href } }));
@@ -203,6 +204,23 @@ describe("mapNotification", () => {
       }),
     ).toBeNull();
   });
+
+  it("does not link a boardless invitation after its board was deleted", () => {
+    const item = mapNotification(
+      row({
+        board_id: null,
+        task_id: null,
+        kind: "board.member_added",
+        payload: { href: "/boards/deleted-board", lines: ["Welcome"] },
+      }),
+    );
+
+    expect(item.href).toBe("/boards/deleted-board");
+    expect(notificationHref(item)).toBe("/boards/deleted-board");
+    expect(
+      notificationHref(item, { taskIds: new Set<string>(), boardIds: new Set<string>() }),
+    ).toBeNull();
+  });
 });
 
 describe("fetchNotificationsPage", () => {
@@ -227,4 +245,3 @@ describe("fetchNotificationsPage", () => {
     });
   });
 });
-
