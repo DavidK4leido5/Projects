@@ -224,3 +224,8 @@
   height: 12px;
   width: 12px;
 }
+
+/* Tiptap mounts mention suggestions on <body>; keep the popup above the comments sheet. */
+.react-renderer {
+  z-index: 1000;
+}
