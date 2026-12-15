@@ -1,0 +1,190 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="960" viewBox="0 0 1440 960" role="img" aria-labelledby="title desc">
+  <title id="title">Taskflow unread comments design</title>
+  <desc id="desc">Per-user per-task read cursor and comment sequence determine unread comments without per-message read flags.</desc>
+  <defs>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="0" dy="4" stdDeviation="10" flood-color="#17211F" flood-opacity="0.07"/>
+    </filter>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#6B7871"/>
+    </marker>
+    <style>
+      .sans { font-family: 'Segoe UI', Inter, Arial, sans-serif; }
+      .mono { font-family: 'Cascadia Code', Consolas, 'Courier New', monospace; }
+      .title { font-size: 34px; font-weight: 700; fill: #17211F; letter-spacing: -0.6px; }
+      .subtitle { font-size: 15px; fill: #5D6963; }
+      .kicker { font-size: 11px; font-weight: 700; letter-spacing: 1.6px; fill: #0F766E; }
+      .section { font-size: 17px; font-weight: 700; fill: #17211F; }
+      .card { fill: #FFFFFF; stroke: #DCE3DC; stroke-width: 1.2; }
+      .muted { fill: #6A756F; }
+      .ink { fill: #17211F; }
+      .teal { fill: #0F766E; }
+      .amber { fill: #B45309; }
+      .rowlabel { font-size: 13px; fill: #25312C; }
+      .rowhi { fill: #0F766E; font-weight: 700; }
+      .tablerow { font-size: 12.5px; fill: #34423C; }
+      .tablehead { font-size: 12px; font-weight: 700; letter-spacing: 0.3px; fill: #17211F; }
+      .steptag { font-size: 9.5px; font-weight: 700; letter-spacing: 1px; }
+      .steptitle { font-size: 14px; font-weight: 700; fill: #17211F; }
+      .stepbody { font-size: 11.7px; fill: #4F5C56; }
+      .stepmono { font-size: 11px; font-family: 'Cascadia Code', Consolas, 'Courier New', monospace; fill: #0F766E; }
+      .note { font-size: 11.5px; fill: #66726C; }
+    </style>
+  </defs>
+
+  <rect width="1440" height="960" fill="#F6F7F3"/>
+
+  <!-- Header -->
+  <text x="64" y="48" class="sans kicker">TASKFLOW · COMMENT READ STATE</text>
+  <text x="64" y="91" class="sans title">Unread comments without per-message read flags</text>
+  <text x="64" y="121" class="sans subtitle">Each user keeps one read cursor per task. A comment is unread when its sequence is past that cursor.</text>
+
+  <!-- 1. Data model -->
+  <g filter="url(#shadow)">
+    <rect x="64" y="156" width="640" height="370" rx="20" class="card"/>
+  </g>
+  <text x="92" y="194" class="sans kicker">1 · DATA MODEL</text>
+  <text x="92" y="222" class="sans section">Two tables, one cursor per user per task</text>
+
+  <!-- comments table -->
+  <rect x="92" y="244" width="268" height="174" rx="12" fill="#F2F6F2" stroke="#DCE3DC"/>
+  <rect x="92" y="244" width="268" height="38" rx="12" fill="#E7EFE8"/>
+  <rect x="92" y="270" width="268" height="12" fill="#E7EFE8"/>
+  <text x="106" y="268" class="mono tablehead">taskflow.comments</text>
+  <text x="106" y="304" class="mono tablerow">id</text><text x="200" y="304" class="mono tablerow muted">uuid</text>
+  <text x="106" y="326" class="mono tablerow">task_id</text><text x="200" y="326" class="mono tablerow muted">uuid</text>
+  <text x="106" y="348" class="mono tablerow">author_id</text><text x="200" y="348" class="mono tablerow muted">uuid</text>
+  <rect x="98" y="358" width="256" height="26" rx="6" fill="#DDF4F0"/>
+  <text x="106" y="376" class="mono tablerow rowhi">seq</text><text x="200" y="376" class="mono tablerow rowhi">bigint · monotonic</text>
+  <text x="106" y="402" class="mono tablerow">deleted_at</text><text x="200" y="402" class="mono tablerow muted">timestamptz</text>
+
+  <!-- comment_reads table -->
+  <rect x="420" y="244" width="256" height="174" rx="12" fill="#F2F6F2" stroke="#DCE3DC"/>
+  <rect x="420" y="244" width="256" height="38" rx="12" fill="#E7EFE8"/>
+  <rect x="420" y="270" width="256" height="12" fill="#E7EFE8"/>
+  <text x="434" y="268" class="mono tablehead">taskflow.comment_reads</text>
+  <text x="434" y="300" class="mono tablerow">user_id</text><text x="562" y="300" class="mono tablerow muted">uuid</text>
+  <text x="434" y="322" class="mono tablerow">task_id</text><text x="562" y="322" class="mono tablerow muted">uuid</text>
+  <rect x="426" y="332" width="244" height="26" rx="6" fill="#DDF4F0"/>
+  <text x="434" y="350" class="mono tablerow rowhi">last_read_seq</text><text x="562" y="350" class="mono tablerow rowhi">bigint</text>
+  <rect x="426" y="364" width="244" height="26" rx="6" fill="#F4F5F2"/>
+  <text x="434" y="382" class="mono tablerow">last_read_at</text><text x="562" y="382" class="mono tablerow muted">legacy</text>
+  <text x="434" y="410" class="note">One row per user + task</text>
+
+  <!-- sequence sample -->
+  <text x="92" y="452" class="sans note">Example sequence</text>
+  <rect x="216" y="438" width="34" height="24" rx="6" fill="#DDF4F0" stroke="#0F766E"/>
+  <text x="227" y="455" class="mono" font-size="11" fill="#0F766E">10</text>
+  <rect x="254" y="438" width="34" height="24" rx="6" fill="#DDF4F0" stroke="#0F766E"/>
+  <text x="265" y="455" class="mono" font-size="11" fill="#0F766E">11</text>
+  <rect x="292" y="438" width="34" height="24" rx="6" fill="#FEF3C7" stroke="#B45309"/>
+  <text x="303" y="455" class="mono" font-size="11" fill="#B45309">12</text>
+  <rect x="330" y="438" width="34" height="24" rx="6" fill="#FEF3C7" stroke="#B45309"/>
+  <text x="341" y="455" class="mono" font-size="11" fill="#B45309">13</text>
+  <path d="M 271 470 L 271 478 L 271 486" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="216" y="500" class="mono" font-size="10.5" fill="#0F766E">cursor = 11</text>
+  <text x="320" y="500" class="note">10, 11 read · 12, 13 unread</text>
+
+  <!-- 2. Unread rule -->
+  <g filter="url(#shadow)">
+    <rect x="736" y="156" width="640" height="370" rx="20" class="card"/>
+  </g>
+  <text x="764" y="194" class="sans kicker">2 · UNREAD RULE</text>
+  <text x="764" y="222" class="sans section">A comment is unread when all are true</text>
+
+  <rect x="764" y="244" width="584" height="154" rx="14" fill="#0B5F59"/>
+  <text x="788" y="276" class="mono" font-size="12" fill="#A7E8DF">unread(comment, me)</text>
+  <text x="788" y="306" class="mono" font-size="13" fill="#FFFFFF">comment.seq &gt; me.last_read_seq</text>
+  <text x="788" y="330" class="mono" font-size="13" fill="#FFFFFF">AND comment.author_id != me</text>
+  <text x="788" y="354" class="mono" font-size="13" fill="#FFFFFF">AND comment.kind in ('comment', 'post')</text>
+  <text x="788" y="378" class="mono" font-size="13" fill="#FFFFFF">AND comment.deleted_at is null</text>
+
+  <rect x="764" y="412" width="160" height="28" rx="14" fill="#DDF4F0"/>
+  <text x="778" y="431" class="sans" font-size="11.5" font-weight="600" fill="#0F766E">Replies count</text>
+  <rect x="934" y="412" width="188" height="28" rx="14" fill="#F4F5F2"/>
+  <text x="948" y="431" class="sans" font-size="11.5" font-weight="600" fill="#4F5C56">Own comments never</text>
+  <rect x="1132" y="412" width="216" height="28" rx="14" fill="#F4F5F2"/>
+  <text x="1146" y="431" class="sans" font-size="11.5" font-weight="600" fill="#4F5C56">System activity excluded</text>
+
+  <rect x="764" y="454" width="584" height="38" rx="10" fill="#FFF4DC" stroke="#F3D9A4"/>
+  <circle cx="784" cy="473" r="5" fill="#B45309"/>
+  <text x="798" y="478" class="sans" font-size="12.5" fill="#6B3F08">hasUnreadComments = true → small dot on the comment icon</text>
+
+  <text x="764" y="500" class="sans note">One indexed query per task list or task detail. No per-comment rows.</text>
+
+  <!-- 3. Flow -->
+  <g filter="url(#shadow)">
+    <rect x="64" y="536" width="1312" height="352" rx="20" class="card"/>
+  </g>
+  <text x="92" y="574" class="sans kicker">3 · THE FLOW</text>
+  <text x="92" y="602" class="sans section">When the dot appears and when it clears</text>
+
+  <!-- Steps -->
+  <!-- step 1 -->
+  <rect x="92" y="632" width="238" height="188" rx="14" fill="#FAFBF9" stroke="#DCE3DC"/>
+  <rect x="108" y="648" width="48" height="20" rx="10" fill="#DDF4F0"/>
+  <text x="118" y="662" class="sans steptag teal">DB</text>
+  <text x="108" y="690" class="sans steptitle">1 · Comment created</text>
+  <text x="108" y="716" class="sans stepbody">A new comment gets</text>
+  <text x="108" y="736" class="mono stepmono">seq = max + 1</text>
+  <text x="108" y="764" class="sans stepbody">Only the comment row is</text>
+  <text x="108" y="782" class="sans stepbody">written. No member read</text>
+  <text x="108" y="800" class="sans stepbody">rows are fanned out.</text>
+
+  <!-- arrow -->
+  <path d="M 336 726 L 356 726" stroke="#6B7871" stroke-width="1.5" fill="none" marker-end="url(#arrow)"/>
+  <!-- step 2 -->
+  <rect x="366" y="632" width="238" height="188" rx="14" fill="#FAFBF9" stroke="#DCE3DC"/>
+  <rect x="382" y="648" width="54" height="20" rx="10" fill="#DBEAFE"/>
+  <text x="392" y="662" class="sans steptag" fill="#1D4ED8">API</text>
+  <text x="382" y="690" class="sans steptitle">2 · Task loads</text>
+  <text x="382" y="716" class="sans stepbody">API returns</text>
+  <text x="382" y="736" class="mono stepmono">hasUnreadComments = true</text>
+  <text x="382" y="764" class="sans stepbody">Cursor is still 11.</text>
+  <text x="382" y="784" class="sans stepbody">The comment icon shows</text>
+  <text x="382" y="802" class="sans stepbody">a small dot.</text>
+
+  <path d="M 610 726 L 630 726" stroke="#6B7871" stroke-width="1.5" fill="none" marker-end="url(#arrow)"/>
+  <!-- step 3 -->
+  <rect x="640" y="632" width="238" height="188" rx="14" fill="#FAFBF9" stroke="#DCE3DC"/>
+  <rect x="656" y="648" width="48" height="20" rx="10" fill="#EDE9FE"/>
+  <text x="666" y="662" class="sans steptag" fill="#6D28D9">UI</text>
+  <text x="656" y="690" class="sans steptitle">3 · Open comments</text>
+  <text x="656" y="716" class="sans stepbody">Feed scrolls to first unread</text>
+  <text x="656" y="736" class="mono stepmono">seq 12</text>
+  <text x="656" y="764" class="sans stepbody">Cursor stays 11, so the</text>
+  <text x="656" y="782" class="sans stepbody">dot remains. Viewing alone</text>
+  <text x="656" y="800" class="sans stepbody">does not clear it.</text>
+
+  <path d="M 884 726 L 904 726" stroke="#6B7871" stroke-width="1.5" fill="none" marker-end="url(#arrow)"/>
+  <!-- step 4 -->
+  <rect x="914" y="632" width="238" height="188" rx="14" fill="#FAFBF9" stroke="#DCE3DC"/>
+  <rect x="930" y="648" width="68" height="20" rx="10" fill="#DDF4F0"/>
+  <text x="940" y="662" class="sans steptag teal">API + DB</text>
+  <text x="930" y="690" class="sans steptitle">4 · View latest</text>
+  <text x="930" y="716" class="sans stepbody">Reach bottom. App sends</text>
+  <text x="930" y="736" class="mono stepmono">lastCommentId = seq 13</text>
+  <text x="930" y="764" class="sans stepbody">Server sets</text>
+  <text x="930" y="784" class="mono stepmono">cursor = max(11, 13) = 13</text>
+  <text x="930" y="804" class="sans stepbody">Cursor only moves forward.</text>
+
+  <path d="M 1158 726 L 1178 726" stroke="#6B7871" stroke-width="1.5" fill="none" marker-end="url(#arrow)"/>
+  <!-- step 5 -->
+  <rect x="1188" y="632" width="160" height="188" rx="14" fill="#FAFBF9" stroke="#DCE3DC"/>
+  <rect x="1204" y="648" width="48" height="20" rx="10" fill="#EDE9FE"/>
+  <text x="1214" y="662" class="sans steptag" fill="#6D28D9">UI</text>
+  <text x="1204" y="690" class="sans steptitle">5 · Dot clears</text>
+  <text x="1204" y="716" class="sans stepbody">Response has</text>
+  <text x="1204" y="736" class="mono stepmono">lastReadSeq = 13</text>
+  <text x="1204" y="764" class="sans stepbody">and</text>
+  <text x="1204" y="784" class="mono stepmono">hasUnread = false</text>
+  <text x="1204" y="804" class="sans stepbody">Dot removed.</text>
+
+  <!-- footer notes inside flow card -->
+  <line x1="92" y1="842" x2="1348" y2="842" stroke="#E4E9E4"/>
+  <text x="92" y="866" class="sans note">Safety rule: if any unread comment is hidden by search, a filter, or a collapsed thread, the app does not send mark-read until it is actually rendered.</text>
+  <text x="92" y="882" class="sans note">New member joins: cursor is seeded at the current max seq, so older comments are not unread for them.</text>
+
+  <!-- Bottom brand line -->
+  <text x="64" y="934" class="sans" font-size="10.5" fill="#8A958F">TASKFLOW · one read cursor per user per task · comments keep a monotonic sequence</text>
+</svg>
