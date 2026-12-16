@@ -1,5 +1,10 @@
 name: CI
 
+# Production deployment runs from this workflow on master:
+# - Taskflow API: the deploy-api job triggers the Render deploy hook after verify.
+# - Taskflow web: Vercel's Git integration deploys master on push.
+# No manual Render or Vercel deploy commands are part of the release process.
+
 on:
   push:
     branches: [master]
@@ -99,3 +104,26 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.SWIFTCART_DATABASE_URL }}
         run: pnpm --filter @repo/swiftcart build
+
+  deploy-api:
+    name: Deploy Taskflow API
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Trigger Render deploy
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "$RENDER_DEPLOY_HOOK_URL" ]; then
+            echo "::error::RENDER_DEPLOY_HOOK_URL secret is not configured."
+            exit 1
+          fi
+          case "$RENDER_DEPLOY_HOOK_URL" in
+            *\?*) separator="&" ;;
+            *) separator="?" ;;
+          esac
+          url="${RENDER_DEPLOY_HOOK_URL}${separator}ref=${GITHUB_SHA}"
+          curl --fail --silent --show-error --request POST "$url" > /dev/null
+          echo "Triggered Render deploy for ${GITHUB_SHA}."
